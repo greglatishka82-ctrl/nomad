@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 42" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="base" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.55" stop-color="#f4fbff"/>
+      <stop offset="1" stop-color="#d5ebf8"/>
+    </linearGradient>
+    <radialGradient id="puff" cx="0.4" cy="0.3" r="0.75">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.55" stop-color="#f8fdff"/>
+      <stop offset="1" stop-color="#dceff9"/>
+    </radialGradient>
+    <linearGradient id="ice" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#e9f7ff" stop-opacity="0.98"/>
+      <stop offset="1" stop-color="#bcdcf0" stop-opacity="0.25"/>
+    </linearGradient>
+    <filter id="soft" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="1.1"/>
+    </filter>
+  </defs>
+  <ellipse cx="160" cy="31" rx="152" ry="4.5" fill="#6ea6c4" opacity="0.22" filter="url(#soft)"/>
+  <path d="M0 17 C12 7 24 15 36 8 C48 1 64 11 78 6 C92 1 106 13 120 7 C134 1 148 12 162 7 C176 2 190 13 204 7 C218 1 232 12 246 7 C260 2 274 13 288 8 C302 4 312 12 320 10 L320 27 C304 32 290 24 274 30 C258 35 244 25 228 31 C212 36 196 25 180 31 C164 36 148 25 132 31 C116 36 100 25 84 30 C68 35 52 24 36 29 C20 34 10 25 0 28 Z" fill="url(#base)"/>
+  <g fill="url(#puff)">
+    <ellipse cx="26" cy="15" rx="20" ry="12"/>
+    <ellipse cx="86" cy="13" rx="24" ry="14"/>
+    <ellipse cx="156" cy="14" rx="23" ry="13"/>
+    <ellipse cx="226" cy="13" rx="24" ry="14"/>
+    <ellipse cx="294" cy="15" rx="21" ry="12"/>
+  </g>
+  <g fill="url(#ice)">
+    <path d="M43 25 C45 30 46 35 45 40 C43 35 40 30 38 25 Z"/>
+    <path d="M118 27 C120 33 120 37 119 41 C117 36 114 31 113 27 Z"/>
+    <path d="M196 26 C199 32 199 37 198 41 C196 36 192 31 191 26 Z"/>
+    <path d="M268 26 C270 31 271 36 270 40 C268 35 265 31 264 26 Z"/>
+  </g>
+  <g fill="#ffffff" opacity="0.85">
+    <circle cx="16" cy="5" r="1.7"/><circle cx="62" cy="3" r="1.2"/><circle cx="132" cy="4" r="1.5"/><circle cx="210" cy="3" r="1.8"/><circle cx="282" cy="5" r="1.3"/>
+  </g>
+  <path d="M0 28 C20 24 36 32 56 27 C76 23 92 31 112 27 C132 23 148 31 168 27 C188 23 204 31 224 27 C244 23 260 31 280 27 C300 23 312 29 320 27" fill="none" stroke="#bcdcee" stroke-width="1.2" opacity="0.7"/>
+</svg>

@@ -1,0 +1,6 @@
+.footer-nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:26px;width:min(1100px,100%);margin:26px auto 0;padding:22px 0 0;border-top:1px solid #e3e7df}
+.footer-nav__col{display:flex;flex-direction:column;gap:8px;min-width:0}
+.footer-nav__col strong{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:#7c8a80;font-weight:800}
+.footer-nav__col a{color:#2f4a3a;font-size:14px;line-height:1.45;text-decoration:none}
+.footer-nav__col a:hover{color:#173426;text-decoration:underline}
+@media(max-width:760px){.footer-nav{grid-template-columns:1fr;gap:18px}}

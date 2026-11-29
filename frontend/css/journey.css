@@ -463,3 +463,36 @@ a.stop.planned:hover .stop-node{border-color:var(--green);color:var(--green)}
   .journey-panel .route{grid-template-columns:repeat(5,minmax(0,1fr));gap:14px}
   .route>.stop{padding:18px 16px}
 }
+
+/* Объёмный вид кнопок записи в кабинете (перекрывает плоские цвета выше) */
+:is(.next-card__actions,.cta-band__actions,.final-cta__actions,.achievement-panel__actions) > a.button[href^="https://t.me/"] {
+  background-color: #2aabee;
+  background-image: linear-gradient(180deg, rgba(0,0,0,.12), rgba(0,0,0,.28));
+  box-shadow: inset 0 2px 0 rgba(255,255,255,.48), inset 0 -6px 12px rgba(0,0,0,.18), 0 12px 28px rgba(42,171,238,.30);
+  color: #fff;
+  text-shadow: 0 1px 3px rgba(0,0,0,.55);
+  border: 1px solid rgba(255,255,255,.38);
+}
+:is(.next-card__actions,.cta-band__actions,.final-cta__actions,.achievement-panel__actions) > a.button.wa {
+  background-color: #25d366;
+  background-image: linear-gradient(180deg, rgba(0,0,0,.10), rgba(0,0,0,.24));
+  box-shadow: inset 0 2px 0 rgba(255,255,255,.50), inset 0 -6px 12px rgba(0,0,0,.18), 0 12px 28px rgba(37,211,102,.28);
+  color: #fff;
+  text-shadow: 0 1px 3px rgba(0,0,0,.55);
+  border: 1px solid rgba(255,255,255,.38);
+}
+:is(.next-card__actions,.cta-band__actions,.final-cta__actions,.achievement-panel__actions) > a.button[href^="https://t.me/"]:hover,
+:is(.next-card__actions,.cta-band__actions,.final-cta__actions,.achievement-panel__actions) > a.button.wa:hover {
+  transform: translateY(-2px);
+  box-shadow: inset 0 2px 0 rgba(255,255,255,.48), inset 0 -6px 12px rgba(0,0,0,.18), 0 18px 38px rgba(0,0,0,.28);
+}
+:is(.next-card__actions,.cta-band__actions,.final-cta__actions,.achievement-panel__actions) > a.button[href^="https://t.me/"]:active,
+:is(.next-card__actions,.cta-band__actions,.final-cta__actions,.achievement-panel__actions) > a.button.wa:active {
+  transform: translateY(1px);
+  box-shadow: inset 0 2px 0 rgba(255,255,255,.40), inset 0 -4px 10px rgba(0,0,0,.22), 0 4px 12px rgba(0,0,0,.20);
+}
+
+:is(.next-card__actions,.cta-band__actions,.final-cta__actions,.achievement-panel__actions) > a.button[href^="https://t.me/"],
+:is(.next-card__actions,.cta-band__actions,.final-cta__actions,.achievement-panel__actions) > a.button.wa {
+  animation: none !important;
+}

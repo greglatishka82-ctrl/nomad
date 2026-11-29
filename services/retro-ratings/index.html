@@ -1,0 +1,55 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>GREENTIME · Оценки занятий</title>
+<style>
+:root{font-family:Inter,system-ui,sans-serif;color:#17372d;background:#f2f6ef}*{box-sizing:border-box}body{margin:0}header{background:#112920;color:#fff;padding:25px 20px}header>div,main{max-width:900px;margin:auto}.brand{color:#b7ec83;font-size:13px;font-weight:800;letter-spacing:2px}h1{font-size:clamp(24px,5vw,34px);margin:10px 0}header p{margin:0;color:#bed0c3;line-height:1.5}main{padding:22px 16px 60px}.info{background:#e0efd8;border-radius:14px;padding:15px 18px;line-height:1.5}.tabs{display:flex;gap:8px;flex-wrap:wrap;margin:20px 0}.tab{border:1px solid #cbdcc9;border-radius:30px;padding:10px 16px;background:white;font-weight:700;color:#244436;cursor:pointer}.tab.active{background:#214b36;color:#fff;border-color:#214b36}.card{background:white;border:1px solid #d7e3d4;border-radius:16px;margin:12px 0;overflow:hidden}summary{padding:18px;cursor:pointer;font-weight:750;display:flex;justify-content:space-between;gap:12px}summary span{font-weight:500;color:#5e7566;font-size:14px}summary::marker{content:''}.form{padding:0 18px 20px}.hint{font-size:14px;color:#526b59;line-height:1.5}.legend{font-size:13px;line-height:1.6;color:#526b59;margin:12px 0 20px}.skill{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:13px 0;border-top:1px solid #e7eee4}.skill strong{font-size:14px;line-height:1.3}.scores{display:flex;gap:5px;flex-shrink:0}.scores input{position:absolute;opacity:0}.scores label{display:grid;place-items:center;width:38px;height:38px;border:1px solid #c9d7c8;border-radius:9px;cursor:pointer;font-weight:700}.scores input:checked+label{background:#a9e77b;color:#173423;border-color:#76b54b}.scores input:focus-visible+label{outline:3px solid #077f61;outline-offset:2px}textarea{width:100%;min-height:80px;border:1px solid #c9d7c8;border-radius:10px;padding:12px;font:inherit;margin:10px 0}button.save{border:0;border-radius:11px;padding:14px 20px;background:#254e39;color:white;font-weight:750;cursor:pointer}.status{font-size:14px;color:#855135}.success{padding:15px;color:#246d42;background:#e5f5e4;border-radius:10px}.empty{color:#56715d;padding:20px}button:disabled{opacity:.55} @media(max-width:480px){.skill{align-items:flex-start;flex-direction:column}.scores label{width:43px;height:40px}.scores{gap:7px}.form{padding:0 15px 18px}}
+</style></head><body><header><div><div class="brand">GREENTIME</div><h1>Оценки завершённых занятий</h1><p id="period">Загружаем период…</p></div></header><main><div class="info">Оцените только те упражнения, которые помните. Остальные можно оставить пустыми. Сохранённые оценки появятся в личном кабинете ученика.</div><div id="state" class="empty">Загружаем список…</div><nav id="tabs" class="tabs" aria-label="Инструкторы"></nav><div id="list"></div></main>
+<script>
+(()=>{'use strict';
+const pathMatch=location.pathname.match(/^\/ocenki-([A-Za-z0-9_-]+)\/?$/);
+const key=pathMatch?pathMatch[1]:location.hash.slice(1);
+const token=key||sessionStorage.getItem('retro-access')||'';
+if(key)sessionStorage.setItem('retro-access',key);
+const apiBase=pathMatch?'/ocenki-'+token:'';
+const $=s=>document.querySelector(s),esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let data,selected;
+
+function paintTabs(){
+  if(!data.lessons.length){$('#tabs').innerHTML='';return}
+  const teachers=[...new Map(data.lessons.map(x=>[x.instructor_id,x.instructor])).entries()];
+  selected=teachers.some(t=>t[0]===selected)?selected:teachers[0][0];
+  $('#tabs').innerHTML=teachers.map(([id,name])=>'<button type="button" class="tab '+(id===selected?'active':'')+'" data-id="'+id+'">'+esc(name)+' · '+data.lessons.filter(x=>x.instructor_id===id).length+'</button>').join('')
+}
+function paintState(){
+  if(!data.lessons.length){$('#state').textContent='Все оценки за этот период уже заполнены.';return false}
+  $('#state').textContent='Осталось оценить: '+data.lessons.length;return true
+}
+function render(){
+  $('#list').innerHTML=data.lessons.filter(x=>x.instructor_id===selected).map(x=>'<details class="card" data-id="'+x.id+'"><summary>'+esc(x.client)+'<span>'+esc(x.date.split('-').reverse().join('.'))+' · '+esc(x.time)+' ↓</span></summary><form class="form"><p class="hint">Отметьте только упражнения, которые отрабатывали и результат которых помните.</p><p class="legend">1 — с помощью инструктора · 2 — с подсказками · 3 — самостоятельно, с ошибками · 4 — правильно и стабильно · 5 — уверенно и самостоятельно</p>'+data.skills.map((name,i)=>'<div class="skill"><strong>'+esc(name)+'</strong><div class="scores">'+[1,2,3,4,5].map(v=>'<input type="radio" name="s'+i+'" value="'+v+'" id="r'+x.id+'-'+i+'-'+v+'"><label for="r'+x.id+'-'+i+'-'+v+'" aria-label="'+esc(name)+': '+v+'">'+v+'</label>').join('')+'</div></div>').join('')+'<label>Комментарий к занятию (необязательно)<textarea maxlength="2000" name="comment"></textarea></label><button class="save">Сохранить оценки</button><p class="status" role="status"></p></form></details>').join('')
+}
+async function load(){
+  try{
+    const r=await fetch(apiBase+'/api/list',{headers:{'X-Access-Token':token}});
+    if(!r.ok)throw Error('Ссылка недействительна. Откройте полную ссылку, которую вам отправили.');
+    data=await r.json();
+    var periodNode=document.getElementById('period');
+    if(periodNode&&data.period)periodNode.textContent=data.period+' · Выберите своё имя и заполните карточки учеников';
+    if(paintState()){paintTabs();render()}
+  }catch(e){$('#state').textContent=e.message}
+}
+$('#tabs').onclick=e=>{let b=e.target.closest('[data-id]');if(b){selected=Number(b.dataset.id);$('#tabs').querySelectorAll('.tab').forEach(t=>t.classList.toggle('active',t===b));render()}};
+$('#list').onsubmit=async e=>{
+  e.preventDefault();
+  const form=e.target,card=form.closest('details'),btn=form.querySelector('button'),status=form.querySelector('.status'),f=new FormData(form),ratings={};
+  data.skills.forEach((_,i)=>{if(f.has('s'+i))ratings[i]=Number(f.get('s'+i))});
+  if(!Object.keys(ratings).length){status.textContent='Выберите оценку хотя бы для одного упражнения.';return}
+  btn.disabled=true;status.textContent='Сохраняем…';
+  try{
+    const r=await fetch(apiBase+'/api/save/'+card.dataset.id,{method:'POST',headers:{'Content-Type':'application/json','X-Access-Token':token},body:JSON.stringify({ratings:{site:ratings},comment:f.get('comment')})});
+    const j=await r.json();
+    if(!r.ok)throw Error(j.detail||'Не удалось сохранить.');
+    data.lessons=data.lessons.filter(x=>x.id!==Number(card.dataset.id));
+    if(card.isConnected)card.remove();
+    if(paintState()){paintTabs();render()}
+  }catch(err){status.textContent=err.message;btn.disabled=false}
+};
+load()})();
+</script></body></html>

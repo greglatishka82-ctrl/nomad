@@ -1,0 +1,65 @@
+{
+    email admin@greentime.57-129-153-111.sslip.io
+}
+
+greentime.57-129-153-111.sslip.io {
+    redir https://greentime.luxe{uri} 308
+}
+
+admin.greentime.57-129-153-111.sslip.io {
+    redir https://admin.greentime.luxe{uri} 308
+}
+
+
+greentime-preview.57-129-153-111.sslip.io {
+    redir https://test.greentime.luxe{uri} 308
+}
+
+
+greentime.luxe, www.greentime.luxe {
+    encode zstd gzip
+    reverse_proxy /api/* site-api:8000
+    reverse_proxy /static/* site-api:8000
+    reverse_proxy site-frontend:80
+}
+
+admin.greentime.luxe {
+    encode zstd gzip
+    reverse_proxy /api/admin/* admin-api:8001
+    reverse_proxy admin-frontend:80
+}
+
+test.greentime.luxe {
+    encode zstd gzip
+    reverse_proxy lab-site-web:80
+}
+
+admin-progress.57-129-153-111.sslip.io {
+    encode zstd gzip
+    reverse_proxy lab-admin-web:80
+}
+
+drift-preview.57-129-153-111.sslip.io {
+    header X-Robots-Tag "noindex, nofollow"
+    encode zstd gzip
+    reverse_proxy greentime-drift-preview-web:80
+}
+
+drift-control.57-129-153-111.sslip.io {
+    header X-Robots-Tag "noindex, nofollow"
+    encode zstd gzip
+    @root path /
+    rewrite @root /drift-control/
+    reverse_proxy greentime-drift-preview-web:80
+}
+
+povod.57-129-153-111.sslip.io {
+    header {
+        Strict-Transport-Security "max-age=31536000"
+        X-Content-Type-Options "nosniff"
+        Referrer-Policy "strict-origin-when-cross-origin"
+        X-Frame-Options "SAMEORIGIN"
+    }
+    encode zstd gzip
+    reverse_proxy povod-web:8000
+}

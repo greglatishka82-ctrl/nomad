@@ -372,6 +372,22 @@ class FAQItem(Base):
     offline_operation_id = Column(String(128), unique=True, nullable=True)
 
 
+class PageFAQ(Base):
+    """Вопросы и ответы по конкретным страницам сайта (редактируются в админке)"""
+    __tablename__ = "page_faq"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    page_url = Column(String(255), nullable=False, index=True)
+    page_title = Column(String(255), nullable=False)
+    lang = Column(String(5), nullable=False, default="ru")
+    question = Column(Text, nullable=False)
+    answer = Column(Text, nullable=False)
+    sort_order = Column(Integer, default=0)
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime, default=now_kz)
+    updated_at = Column(DateTime, default=now_kz, onupdate=now_kz)
+
+
 class AuditLog(Base):
     """Логи действий администратора (для вкладки Аудит в админке)"""
     __tablename__ = "audit_logs"

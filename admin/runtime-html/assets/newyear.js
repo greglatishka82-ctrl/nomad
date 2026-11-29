@@ -1,0 +1,1 @@
+(function(){var modes=["ny-mode-1","ny-mode-2","ny-mode-3"],n=0;document.body.classList.add(modes[0]);setInterval(function(){document.body.classList.remove(modes[n]);n=(n+1)%modes.length;document.body.classList.add(modes[n]);},5000);})();

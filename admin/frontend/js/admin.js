@@ -1467,7 +1467,7 @@ async function navigateTo(page) {
         }
     }
     // Load data
-    const loaders = { dashboard: loadDashboard, bookings: loadBookings, instructors: loadInstructors, vehicles: loadVehicles, clients: loadClients, analytics: loadAnalytics, packages: loadPackages, support: loadSupport, faq: loadFaq, notifications: loadNotifications, audit: loadAudit, settings: loadSettings };
+    const loaders = { dashboard: loadDashboard, bookings: loadBookings, instructors: loadInstructors, vehicles: loadVehicles, clients: loadClients, analytics: loadAnalytics, packages: loadPackages, support: loadSupport, faq: () => { loadFaq(); loadPageFaq(); }, notifications: loadNotifications, audit: loadAudit, settings: loadSettings };
     if (loaders[page]) {
         Promise.resolve(loaders[page]()).catch((e) => {
             console.error(`Не удалось загрузить вкладку ${page}`, e);
@@ -6018,4 +6018,72 @@ async function showWaitingEntryForm(entry = null) {
         } catch (e) { showToast(e.message, 'error'); }
     };
     modal.classList.remove('hidden');
+}
+
+// ─── FAQ по страницам сайта ────────────────────────────────────────────────
+function escapeAttr(v) {
+    return String(v == null ? '' : v)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+async function loadPageFaq() {
+    const box = document.getElementById('page-faq-list');
+    if (!box) return;
+    const data = await apiGet('/page-faq');
+    if (!data) return;
+    if (!data.length) {
+        box.innerHTML = '<p style="color:var(--text-secondary);padding:16px;">Нет данных</p>';
+        return;
+    }
+    const langName = { ru: 'RU', kk: 'KK', en: 'EN' };
+    box.innerHTML = data.map(page => `
+        <div class="card" style="margin-bottom:18px;">
+            <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center;margin-bottom:10px;">
+                <div style="min-width:0;">
+                    <strong style="font-size:15px;">${escapeHtml(page.page_title)}</strong>
+                    <div style="color:var(--text-muted);font-size:13px;">${escapeHtml(page.page_url)} · ${langName[page.lang] || page.lang}</div>
+                </div>
+                <span style="color:var(--text-muted);font-size:13px;">${page.items.length} вопр.</span>
+            </div>
+            ${page.items.map(it => `
+                <div class="faq-admin-item" style="flex-direction:column;align-items:stretch;gap:8px;">
+                    <input class="form-control" id="pfq-${it.id}" value="${escapeAttr(it.question)}" placeholder="Вопрос">
+                    <textarea class="form-control" id="pfa-${it.id}" rows="3" placeholder="Ответ">${escapeHtml(it.answer)}</textarea>
+                    <div style="display:flex;gap:8px;justify-content:flex-end;">
+                        <button class="btn btn-outline btn-sm" onclick="savePageFaqItem(${it.id})">💾 Сохранить</button>
+                        <button class="btn btn-danger btn-sm" onclick="deletePageFaqItem(${it.id})">🗑️ Удалить</button>
+                    </div>
+                </div>
+            `).join('')}
+            <button class="btn btn-primary btn-sm" style="margin-top:10px;"
+                onclick="createPageFaqItem('${escapeAttr(page.page_url)}','${escapeAttr(page.page_title)}','${escapeAttr(page.lang)}')">+ Добавить вопрос на эту страницу</button>
+        </div>
+    `).join('');
+}
+
+async function savePageFaqItem(id) {
+    const q = document.getElementById('pfq-' + id).value.trim();
+    const a = document.getElementById('pfa-' + id).value.trim();
+    if (!q || !a) { showToast('Заполните вопрос и ответ', 'error'); return; }
+    await apiPut('/page-faq/' + id, { question: q, answer: a });
+    showToast('Сохранено');
+    loadPageFaq();
+}
+
+async function deletePageFaqItem(id) {
+    if (!confirm('Удалить этот вопрос?')) return;
+    await apiDelete('/page-faq/' + id);
+    showToast('Удалено');
+    loadPageFaq();
+}
+
+async function createPageFaqItem(pageUrl, pageTitle, lang) {
+    const q = prompt('Новый вопрос:');
+    if (!q) return;
+    const a = prompt('Ответ:');
+    if (!a) return;
+    await apiPost('/page-faq', { page_url: pageUrl, page_title: pageTitle, lang: lang, question: q, answer: a });
+    showToast('Вопрос добавлен');
+    loadPageFaq();
 }

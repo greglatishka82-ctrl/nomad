@@ -2842,11 +2842,6 @@ async def resolve_reschedule_request(
         db, username, "booking_rescheduled",
         f"Запись #{booking_id} перенесена с {old_date} {old_start} на {new_date} {new_start}",
     )
-    db.add(Event(
-        event_type="booking_rescheduled", source="admin", client_id=client.id if client else None,
-        instructor_id=booking.instructor_id, booking_id=booking.id,
-        message=f"Перенос записи подтверждён на {new_date.strftime('%d.%m.%Y')} {new_start.strftime('%H:%M')}",
-    ))
     await db.commit()
 
     service_label = "Обучение вождению" if booking.service_type == "training" else "Пробный экзамен"
@@ -2964,14 +2959,6 @@ async def confirm_booking(
         await db.commit()
         await _audit(db, username, "booking_confirmed", f"Заявка #{booking_id} подтверждена, номер {booking.booking_number}")
         client = booking.client
-        # Событие для вкладки "События" (подтверждение заявки клиента)
-        db.add(Event(
-            event_type="booking_confirmed",
-            source="admin",
-            client_id=client.id if client else None,
-            booking_id=booking.id,
-            message=(f"Запись #{booking.booking_number} подтверждена автоматически" if auto_action else f"Запись #{booking.booking_number} подтверждена администратором"),
-        ))
         await db.commit()
         
         # Уведомление для Telegram
@@ -3036,17 +3023,6 @@ async def confirm_booking(
         )
         client = booking.client
 
-        # Событие для вкладки "События" (отклонение заявки клиента)
-        db.add(Event(
-            event_type="booking_rejected",
-            source="admin",
-            client_id=client.id if client else None,
-            booking_id=booking.id,
-            message=(
-                f"Запись клиента {client.name if client else '—'} отклонена администратором. "
-                f"Причина: {rejection_reason}"
-            ),
-        ))
         if client:
             await _add_support_notice(
                 db,
@@ -3873,6 +3849,25 @@ async def mark_clients_viewed(request: Request, db: AsyncSession = Depends(get_d
     return {"ok": True}
 
 
+class PageFAQCreate(BaseModel):
+    page_url: str
+    page_title: str
+    lang: str = "ru"
+    question: str
+    answer: str
+    sort_order: int = 0
+
+
+class PageFAQUpdate(BaseModel):
+    page_url: Optional[str] = None
+    page_title: Optional[str] = None
+    lang: Optional[str] = None
+    question: Optional[str] = None
+    answer: Optional[str] = None
+    sort_order: Optional[int] = None
+    is_active: Optional[bool] = None
+
+
 class FAQCreate(BaseModel):
     question: str
     answer: str
@@ -3937,6 +3932,75 @@ async def faq_delete(request: Request, faq_id: int, db: AsyncSession = Depends(g
     await db.delete(item)
     await db.commit()
     await _audit(db, username, "delete_faq", f"id={faq_id}")
+    return {"ok": True}
+
+
+
+# ─── FAQ по страницам сайта ────────────────────────────────────────────────
+@router.get("/page-faq")
+async def page_faq_list(request: Request, lang: str = "ru", db: AsyncSession = Depends(get_db)):
+    """Вопросы по страницам. По умолчанию только русские."""
+    _get_admin_username(request)
+    from app.models.models import PageFAQ
+    result = await db.execute(
+        select(PageFAQ).where(PageFAQ.lang == lang)
+        .order_by(PageFAQ.page_url, PageFAQ.sort_order, PageFAQ.id)
+    )
+    items = result.scalars().all()
+    pages = {}
+    for f in items:
+        key = (f.page_url, f.lang)
+        page = pages.setdefault(key, {
+            "page_url": f.page_url, "page_title": f.page_title, "lang": f.lang, "items": [],
+        })
+        page["items"].append({
+            "id": f.id, "question": f.question, "answer": f.answer,
+            "sort_order": f.sort_order, "is_active": bool(f.is_active),
+        })
+    return list(pages.values())
+
+
+@router.post("/page-faq")
+async def page_faq_create(request: Request, body: PageFAQCreate, db: AsyncSession = Depends(get_db)):
+    username = _get_admin_username(request)
+    from app.models.models import PageFAQ
+    item = PageFAQ(page_url=body.page_url.strip(), page_title=body.page_title.strip(), lang=body.lang,
+                   question=body.question.strip(), answer=body.answer.strip(), sort_order=body.sort_order)
+    db.add(item)
+    await db.commit()
+    await db.refresh(item)
+    await _audit(db, username, "create_page_faq", f"{item.page_url} id={item.id}")
+    return {"ok": True, "id": item.id}
+
+
+@router.put("/page-faq/{faq_id}")
+async def page_faq_update(request: Request, faq_id: int, body: PageFAQUpdate, db: AsyncSession = Depends(get_db)):
+    username = _get_admin_username(request)
+    from app.models.models import PageFAQ
+    item = (await db.execute(select(PageFAQ).where(PageFAQ.id == faq_id))).scalar_one_or_none()
+    if not item:
+        raise HTTPException(status_code=404, detail="Вопрос не найден")
+    for field in ("page_url", "page_title", "lang", "question", "answer", "sort_order"):
+        value = getattr(body, field)
+        if value is not None:
+            setattr(item, field, value.strip() if isinstance(value, str) else value)
+    if body.is_active is not None:
+        item.is_active = body.is_active
+    await db.commit()
+    await _audit(db, username, "update_page_faq", f"{item.page_url} id={item.id}")
+    return {"ok": True}
+
+
+@router.delete("/page-faq/{faq_id}")
+async def page_faq_delete(request: Request, faq_id: int, db: AsyncSession = Depends(get_db)):
+    username = _get_admin_username(request)
+    from app.models.models import PageFAQ
+    item = (await db.execute(select(PageFAQ).where(PageFAQ.id == faq_id))).scalar_one_or_none()
+    if not item:
+        raise HTTPException(status_code=404, detail="Вопрос не найден")
+    await db.delete(item)
+    await db.commit()
+    await _audit(db, username, "delete_page_faq", f"id={faq_id}")
     return {"ok": True}
 
 
@@ -4083,6 +4147,7 @@ async def audit_logs(request: Request, db: AsyncSession = Depends(get_db)):
         "create_faq": "Создан FAQ",
         "update_faq": "Обновлён FAQ",
         "delete_faq": "Удалён FAQ",
+        "delete_wish": "Удалил пожелание посетителя",
         "edit_booking": "Запись изменена",
         "reassign_booking": "Инструктор в записи заменён",
         "instructor_client_arrived": "Инструктор отметил приход клиента",
@@ -4160,6 +4225,35 @@ async def audit_logs(request: Request, db: AsyncSession = Depends(get_db)):
         }
         for l in logs
     ]
+
+
+class WishDeletionRequest(BaseModel):
+    wish_id: int
+    text_preview: str = ""
+
+
+@router.post("/audit/wish-deleted")
+async def record_wish_deletion(
+    body: WishDeletionRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+):
+    """Зафиксировать удаление пожелания в журнале действий администратора.
+
+    Само удаление выполняет сервис пожеланий (у него отдельное хранилище),
+    а журнал «Аудит» живёт в базе админки. Сервис пожеланий вызывает этот
+    эндпоинт с cookie администратора, поэтому имя пользователя берётся
+    из сессии, а не из тела запроса.
+    """
+    username = _get_admin_username(request)
+    preview = (body.text_preview or "").strip()
+    if len(preview) > 160:
+        preview = preview[:157] + "..."
+    details = f"id={body.wish_id}"
+    if preview:
+        details += f", текст: «{preview}»"
+    await _audit(db, username, "delete_wish", details)
+    return {"ok": True}
 
 
 @router.get("/logs/archive/export")

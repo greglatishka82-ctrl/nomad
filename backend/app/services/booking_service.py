@@ -300,12 +300,9 @@ async def _is_instructor_available(
     on_site_instructor_ids: Optional[set[int]] = None,
     location: Optional[str] = None,
 ) -> bool:
-    if not instructor.is_active:
-        return False
-    local_today = (reference_now or datetime.now(TIMEZONE)).astimezone(TIMEZONE).date()
-    if not instructor.accepts_new_bookings and instructor.booking_unavailable_date == local_today and booking_date == local_today:
-        return False
-    if instructor.is_duty and not allow_duty and not preserve_existing_assignment:
+    if not instructor.is_active or (
+        instructor.is_duty and not allow_duty and not preserve_existing_assignment
+    ):
         return False
     if busy_ids is not None and instructor.id in busy_ids:
         return False
@@ -760,8 +757,6 @@ async def get_available_slots_for_instructor(
     result = await db.execute(select(Instructor).where(Instructor.id == instructor_id))
     instructor = result.scalar_one_or_none()
     if not instructor or not instructor.is_active:
-        return []
-    if not instructor.accepts_new_bookings and instructor.booking_unavailable_date == now.date() and is_today:
         return []
     if not preserve_existing_assignment and not _teaches_service(instructor, service_type):
         return []

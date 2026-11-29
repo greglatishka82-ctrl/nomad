@@ -1,0 +1,20 @@
+/* Вариант A — «каталог»: тот же стиль, но разделы в две колонки. */
+.seo-split {
+    display: grid;
+    grid-template-columns: minmax(190px, 250px) minmax(0, 1fr);
+    gap: 48px;
+    align-items: start;
+}
+.seo-split__head { min-width: 0; }
+.seo-split__head .section__title {
+    font-size: clamp(24px, 2.4vw, 32px);
+    line-height: 1.2;
+}
+.seo-split .prose { max-width: none; }
+.v-a .section { border-top: 1px solid var(--line); }
+.v-a .section--soft { border-top: 0; }
+
+@media (max-width: 1000px) {
+    .seo-split { grid-template-columns: 1fr; gap: 16px; }
+    .seo-split__head .section__title { font-size: clamp(24px, 4vw, 30px); }
+}

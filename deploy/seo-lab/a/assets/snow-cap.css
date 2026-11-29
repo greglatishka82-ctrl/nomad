@@ -1,0 +1,70 @@
+/* ============================================================
+   Зимняя кнопка «Записаться в Telegram» — референс пользователя
+   с исходным текстом внутри льда. Подключён ПОСЛЕ seo.css.
+   ============================================================ */
+
+a.btn.btn--tg {
+  box-sizing: border-box;
+  position: relative;
+  display: inline-block;
+  width: min(300px, 84vw);
+  aspect-ratio: 385 / 240;
+  min-height: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  overflow: visible;
+  background-color: transparent;
+  background-image: url("/assets/telegram-ice.png?v=20261127ref1");
+  background-repeat: no-repeat;
+  background-position: center center;
+  background-size: contain;
+  box-shadow: none;
+  text-shadow: none;
+  filter: none;
+  font-size: 0;
+  line-height: 0;
+  color: transparent;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transform: translateZ(0);
+  transition: transform .22s var(--ease, ease-out), filter .22s ease-out;
+}
+
+a.btn.btn--tg:hover {
+  transform: translateY(-3px) scale(1.02);
+  box-shadow: none;
+  background-color: transparent;
+  filter: drop-shadow(0 10px 14px rgba(6, 32, 52, .45));
+}
+
+a.btn.btn--tg:active {
+  transform: translateY(-1px) scale(.99);
+  box-shadow: none;
+  filter: drop-shadow(0 4px 8px rgba(6, 32, 52, .40));
+}
+
+a.btn.btn--tg:focus {
+  outline: none;
+  box-shadow: none;
+}
+
+a.btn.btn--tg:focus-visible {
+  outline: none;
+  box-shadow: none;
+  filter: drop-shadow(0 0 3px rgba(205, 238, 255, .95))
+          drop-shadow(0 0 12px rgba(120, 200, 255, .60));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  a.btn.btn--tg,
+  a.btn.btn--tg:hover,
+  a.btn.btn--tg:active { transition: none; transform: none; }
+}
+
+/* Ледяная кнопка задаёт высокий ряд — не растягиваем соседнюю кнопку в шар. */
+.hero__actions { align-items: center; }
+.hero__actions .btn--wa { align-self: center; }

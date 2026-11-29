@@ -1,0 +1,16 @@
+services:
+  retro:
+    image: greentime-retro-ratings:20261118
+    build: .
+    restart: unless-stopped
+    env_file: /opt/nomad/deploy/.env
+    volumes:
+      - ./retro_app.py:/app/retro_app.py:ro
+      - ./index.html:/work/index.html:ro
+      - ./secret:/work/secret:ro
+    networks:
+      greentime_default:
+        aliases: [greentime-retro-ratings]
+networks:
+  greentime_default:
+    external: true

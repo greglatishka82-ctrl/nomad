@@ -1,0 +1,28 @@
+/* GREENTIME admin — top tinsel + small tree near logout */
+.header-left { flex: 1 1 auto; min-width: 0; }
+.ny-top {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 46px;
+  z-index: 1;
+  pointer-events: none;
+  background: url(/assets/newyear-top4.png) center center / 100% 100% no-repeat;
+}
+.ny-logout-row { display: flex; align-items: center; gap: 8px; }
+.ny-logout-row .nav-logout { flex: 1 1 auto; }
+.ny-tree {
+  position: relative;
+  flex: 0 0 auto;
+  width: 44px;
+  height: 66px;
+}
+.ny-tree img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.ny-tree .ny-dim { opacity: 0; }
+body.ny-mode-1 .ny-tree .ny-dim { animation: ny-chase 1.2s steps(2, end) infinite; }
+body.ny-mode-2 .ny-tree .ny-dim { animation: ny-pulse 1.8s ease-in-out infinite; }
+body.ny-mode-3 .ny-tree .ny-dim { animation: ny-twinkle 2.6s ease-in-out infinite; }
+@keyframes ny-chase { 0%, 100% { opacity: 0; } 50% { opacity: .85; } }
+@keyframes ny-pulse { 0%, 100% { opacity: 0; } 50% { opacity: .7; } }
+@keyframes ny-twinkle { 0%, 18%, 42%, 71%, 100% { opacity: 0; } 9%, 30%, 56%, 86% { opacity: .8; } }
+@media (prefers-reduced-motion: reduce) { .ny-tree .ny-dim { animation: none !important; opacity: 0 !important; } }

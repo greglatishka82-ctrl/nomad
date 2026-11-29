@@ -219,6 +219,8 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+from app.site_traffic import router as site_traffic_router
+app.include_router(site_traffic_router)
 app.include_router(landing.router)
 app.include_router(chat.router)
 app.include_router(mobile_auth.router)

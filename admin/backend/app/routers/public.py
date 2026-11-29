@@ -6,7 +6,7 @@ from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
-from app.models.models import Instructor, FAQItem
+from app.models.models import Instructor, FAQItem, PageFAQ
 
 router = APIRouter(prefix="/api", tags=["public"])
 
@@ -62,3 +62,18 @@ async def get_faq(db: AsyncSession = Depends(get_db)):
         }
         for f in faq_items
     ]
+
+
+@router.get("/page-faq")
+async def get_page_faq(url: str = "/", db: AsyncSession = Depends(get_db)):
+    """Вопросы и ответы для конкретной страницы сайта (редактируются в админке)"""
+    result = await db.execute(
+        select(PageFAQ)
+        .where(PageFAQ.page_url == url, PageFAQ.is_active == True)
+        .order_by(PageFAQ.sort_order, PageFAQ.id)
+    )
+    items = result.scalars().all()
+    return {
+        "page_url": url,
+        "items": [{"id": f.id, "question": f.question, "answer": f.answer} for f in items],
+    }

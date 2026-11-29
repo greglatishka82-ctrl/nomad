@@ -1339,24 +1339,6 @@ async def _finalize_booking_with_hold(message: Message, state: FSMContext, teleg
     ) + package_note
     await message.answer(pending_msg, reply_markup=MAIN_KEYBOARD, parse_mode="HTML")
 
-    # Доступ отправляется отдельно: возможная ошибка выдачи кода не отменяет запись.
-    try:
-        from app.progress_common import ProfileAccess, ensure_code, SITE
-        async with async_session() as profile_db:
-            access = await profile_db.get(ProfileAccess, client.id)
-            if access is None:
-                access = await ensure_code(profile_db, client.id)
-                access.delivery_pending = True
-                await profile_db.commit()
-            profile_code = access.code if access.delivery_pending else None
-        if profile_code:
-            await message.answer(f"📈 Следите за своим прогрессом в личном кабинете GREENTIME.\n\nСайт: {SITE}/\nВаш код для входа: {profile_code}\n\nНа сайте нажмите «Личный кабинет» и введите код.")
-            async with async_session() as profile_db:
-                await profile_db.execute(update(ProfileAccess).where(ProfileAccess.client_id == client.id, ProfileAccess.code == profile_code).values(delivery_pending=False))
-                await profile_db.commit()
-    except Exception:
-        logger.exception("Could not deliver profile access after booking")
-
     # Данные для инструктора: сумма к оплате, скидка, сертификат
     # Определяем день: сегодня / завтра / день недели
     _RU_DAYS = ["в понедельник", "во вторник", "в среду", "в четверг", "в пятницу", "в субботу", "в воскресенье"]
@@ -1458,11 +1440,6 @@ async def process_phone(message: Message, state: FSMContext):
                     phone=phone,
                     password_hash=None,
                 )
-
-            if was_deleted:
-                from app.progress_common import ensure_code
-                restored_access = await ensure_code(db, phone_owner.id)
-                restored_access.delivery_pending = True
 
             if phone_owner and (not client or phone_owner.id != client.id):
                 # The administrator may have created this client from a call.
@@ -2523,19 +2500,11 @@ async def send_rating_requests(bot: Bot):
                 [InlineKeyboardButton(text="👎 Плохо", callback_data=f"rate:bad:{booking.id}")],
             ])
             try:
-                from app.progress_common import ProfileAccess, SITE
-                access = await db.get(ProfileAccess, client.id)
-                profile_text = (
-                    "\n\n📈 Следите за своим прогрессом в личном кабинете GREENTIME.\n\n"
-                    f"Сайт: {SITE}/\n"
-                    f"Ваш код для входа: {access.code}\n\n"
-                    "На сайте нажмите «Личный кабинет» и введите код."
-                ) if access else ""
                 await bot.send_message(
                     int(telegram_id),
                     "Оцените как прошло вождение — это очень важно для нас.\n\n"
                     "Оно полностью анонимно и ни на что не влияет.\n"
-                    "Это только для повышения качества обслуживания." + profile_text,
+                    "Это только для повышения качества обслуживания.",
                     reply_markup=kb,
                 )
                 booking.rating_sent = True
@@ -2618,14 +2587,7 @@ async def process_rating(callback: CallbackQuery):
         )
 
     labels = {"good": "👍 Хорошо", "normal": "😐 Нормально", "bad": "👎 Плохо"}
-    original_text = callback.message.text or ""
-    marker = "📈 Следите за своим прогрессом"
-    profile_text = marker + original_text.split(marker, 1)[1] if marker in original_text else ""
-    thanks = f"Спасибо за оценку: {labels[vote_str]}!"
-    await callback.message.edit_text(
-        f"{thanks}\n\n{profile_text}" if profile_text else thanks,
-        reply_markup=None,
-    )
+    await callback.message.edit_text(f"Спасибо за оценку: {labels[vote_str]}!", reply_markup=None)
 
 
 @router.message(F.text == "🎁 Пригласи друга")
@@ -2894,6 +2856,29 @@ async def check_unconfirmed_bookings(bot: Bot):
     return
 
 
+@router.message(Command("test_rating"))
+async def test_rating(message: Message):
+    async with async_session() as db:
+        inst = await db.execute(select(Instructor).limit(1))
+        instructor = inst.scalar_one_or_none()
+        if not instructor:
+            await message.answer("Нет инструкторов в базе")
+            return
+
+        kb = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="👍 Хорошо", callback_data=f"rate:good:0")],
+            [InlineKeyboardButton(text="😐 Нормально", callback_data=f"rate:normal:0")],
+            [InlineKeyboardButton(text="👎 Плохо", callback_data=f"rate:bad:0")],
+        ])
+        await message.answer(
+            f"🧪 Тестовый опрос (инструктор: {instructor.name}, рейтинг: {instructor.rating})\n\n"
+            "Оцените как прошло вождение — это очень важно для нас.\n\n"
+            "Оно полностью анонимно и ни на что не влияет.\n"
+            "Это только для повышения качества обслуживания.",
+            reply_markup=kb,
+        )
+
+
 @router.message()
 async def relay_telegram_support_reply(message: Message):
     """Передаёт в поддержку обычный ответ клиента после сообщения администратора.
@@ -2904,20 +2889,13 @@ async def relay_telegram_support_reply(message: Message):
     открытом Telegram-диалоге после перезапуска бота, когда FSM-состояние
     поддержки больше недоступно.
     """
-    if not message.text:
+    if not message.text or message.text.startswith("/"):
         return
     text = message.text.strip()
     if not text:
-        await message.answer("Меню ниже 👇", reply_markup=MAIN_KEYBOARD)
-        return
-    if message.text.startswith("/"):
-        await message.answer(
-            "Неизвестная команда. Кнопки меню — ниже 👇",
-            reply_markup=MAIN_KEYBOARD,
-        )
         return
     if len(text) > 2000:
-        await message.answer("Сообщение слишком длинное. Максимум 2000 символов.", reply_markup=MAIN_KEYBOARD)
+        await message.answer("Сообщение слишком длинное. Максимум 2000 символов.")
         return
 
     async with async_session() as db:
@@ -2926,10 +2904,6 @@ async def relay_telegram_support_reply(message: Message):
             Client.is_deleted == False,
         ))).scalar_one_or_none()
         if not client:
-            await message.answer(
-                "Здравствуйте! Чтобы записаться на занятие, нажмите «📝 Записаться» в меню ниже.",
-                reply_markup=MAIN_KEYBOARD,
-            )
             return
         if not _is_support_chat_open(client):
             await message.answer(
@@ -2940,6 +2914,6 @@ async def relay_telegram_support_reply(message: Message):
         saved = await _save_client_support_message(db, client, text)
 
     if saved:
-        await message.answer("✅ Сообщение передано администратору.", reply_markup=MAIN_KEYBOARD)
+        await message.answer("✅ Сообщение передано администратору.")
     else:
-        await message.answer("Слишком много сообщений. Подождите минуту.", reply_markup=MAIN_KEYBOARD)
+        await message.answer("Слишком много сообщений. Подождите минуту.")

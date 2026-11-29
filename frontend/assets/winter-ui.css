@@ -1,0 +1,126 @@
+/* GREENTIME — falling snow + light frost volume on booking buttons (all pages) */
+
+.winter-snow {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  pointer-events: none;
+  overflow: hidden;
+}
+.winter-snow .flake {
+  position: absolute;
+  top: -12vh;
+  left: var(--x);
+  color: #fff;
+  font-size: var(--s);
+  line-height: 1;
+  opacity: 0;
+  text-shadow: 0 0 6px rgba(126, 184, 230, .95), 0 1px 3px rgba(40, 90, 150, .55);
+  animation: winter-fall var(--d) linear var(--delay) infinite;
+  will-change: transform, opacity;
+}
+@keyframes winter-fall {
+  0% { transform: translate3d(0, -12vh, 0) rotate(0deg); opacity: 0; }
+  10% { opacity: var(--o); }
+  85% { opacity: var(--o); }
+  100% { transform: translate3d(var(--drift), 112vh, 0) rotate(320deg); opacity: 0; }
+}
+
+/* Booking buttons: original look, just more volume and a light frost */
+a[href*="green_time_drive_bot"][class*="btn"],
+a[href*="wa.me/77078810848"][class*="btn"],
+a[href*="green_time_drive_bot"][class*="button"],
+a[href*="wa.me/77078810848"][class*="button"],
+a[href*="green_time_drive_bot"][class*="cta"],
+a[href*="wa.me/77078810848"][class*="cta"] {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, .38);
+  color: #fff !important;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, .55);
+}
+a[href*="green_time_drive_bot"][class*="btn"],
+a[href*="green_time_drive_bot"][class*="button"],
+a[href*="green_time_drive_bot"][class*="cta"] {
+  background-color: #229ED9;
+  background-image: linear-gradient(180deg, rgba(0,0,0,.10), rgba(0,0,0,.26));
+  box-shadow: inset 0 2px 0 rgba(255,255,255,.45), inset 0 -6px 12px rgba(0,0,0,.18), 0 10px 26px rgba(34,158,217,.26);
+}
+a[href*="wa.me/77078810848"][class*="btn"],
+a[href*="wa.me/77078810848"][class*="button"],
+a[href*="wa.me/77078810848"][class*="cta"] {
+  background-color: #25D366;
+  background-image: linear-gradient(180deg, rgba(0,0,0,.08), rgba(0,0,0,.22));
+  box-shadow: inset 0 2px 0 rgba(255,255,255,.48), inset 0 -6px 12px rgba(0,0,0,.18), 0 10px 26px rgba(37,211,102,.24);
+}
+a[href*="green_time_drive_bot"][class*="btn"]::after,
+a[href*="wa.me/77078810848"][class*="btn"]::after,
+a[href*="green_time_drive_bot"][class*="cta"]::after,
+a[href*="wa.me/77078810848"][class*="cta"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 16% 26%, rgba(255,255,255,.55) 0 2px, transparent 3px),
+    radial-gradient(circle at 62% 16%, rgba(255,255,255,.42) 0 1.5px, transparent 2.5px),
+    radial-gradient(circle at 83% 68%, rgba(255,255,255,.38) 0 1px, transparent 2px),
+    linear-gradient(180deg, rgba(255,255,255,.08), rgba(255,255,255,0) 55%);
+  opacity: .32;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .winter-snow .flake { animation: none; opacity: var(--o); }
+}
+
+/* Readable white text only on booking BUTTONS (not inline text links) */
+a[href*=green_time_drive_bot][class*=btn],
+a[href*=wa.me/77078810848][class*=btn],
+a[href*=green_time_drive_bot][class*=button],
+a[href*=wa.me/77078810848][class*=button],
+a[href*=green_time_drive_bot][class*=cta],
+a[href*=wa.me/77078810848][class*=cta] { color: #fff !important; }
+a[href*=green_time_drive_bot][class*=btn]:hover,
+a[href*=wa.me/77078810848][class*=btn]:hover,
+a[href*=green_time_drive_bot][class*=button]:hover,
+a[href*=wa.me/77078810848][class*=button]:hover,
+a[href*=green_time_drive_bot][class*=cta]:hover,
+a[href*=wa.me/77078810848][class*=cta]:hover { color: #fff !important; }
+
+/* Кнопки записи на дрифт (второй номер) — тот же объёмный вид */
+a[href*="wa.me/77475655004"][class*="btn"],
+a[href*="wa.me/77475655004"][class*="button"],
+a[href*="wa.me/77475655004"][class*="cta"] {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, .38);
+  color: #fff !important;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, .55);
+  background-color: #25D366;
+  background-image: linear-gradient(180deg, rgba(0,0,0,.08), rgba(0,0,0,.22));
+  box-shadow: inset 0 2px 0 rgba(255,255,255,.48), inset 0 -6px 12px rgba(0,0,0,.18), 0 10px 26px rgba(37,211,102,.24);
+}
+a[href*="wa.me/77475655004"][class*="btn"]:hover,
+a[href*="wa.me/77475655004"][class*="button"]:hover,
+a[href*="wa.me/77475655004"][class*="cta"]:hover {
+  transform: translateY(-2px);
+  box-shadow: inset 0 2px 0 rgba(255,255,255,.48), inset 0 -6px 12px rgba(0,0,0,.18), 0 16px 34px rgba(37,211,102,.32);
+}
+a[href*="wa.me/77475655004"][class*="btn"]:active,
+a[href*="wa.me/77475655004"][class*="cta"]:active {
+  transform: translateY(1px);
+  box-shadow: inset 0 2px 0 rgba(255,255,255,.40), inset 0 -4px 10px rgba(0,0,0,.22), 0 4px 12px rgba(0,0,0,.18);
+}
+a[href*="wa.me/77475655004"][class*="btn"]::after,
+a[href*="wa.me/77475655004"][class*="cta"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 16% 26%, rgba(255,255,255,.55) 0 2px, transparent 3px),
+    radial-gradient(circle at 62% 16%, rgba(255,255,255,.42) 0 1.5px, transparent 2.5px),
+    radial-gradient(circle at 83% 68%, rgba(255,255,255,.38) 0 1px, transparent 2px),
+    linear-gradient(180deg, rgba(255,255,255,.08), rgba(255,255,255,0) 55%);
+  opacity: .32;
+}

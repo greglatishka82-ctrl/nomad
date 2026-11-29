@@ -10,18 +10,27 @@ admin.greentime.57-129-153-111.sslip.io {
     redir https://admin.greentime.luxe{uri} 308
 }
 
-
-
-
 greentime.luxe {
     encode zstd gzip
     @disabled_mobile path /api/mobile /api/mobile/* /greentime.apk /nomad.apk
     respond @disabled_mobile "Not found" 404
-    @closed_ratings path /ocenki-2GkwM53fpdnon5fj-WkvfrQTkii7f-bnek4apcMHdwc /ocenki-2GkwM53fpdnon5fj-WkvfrQTkii7f-bnek4apcMHdwc/*
-    header @closed_ratings X-Robots-Tag "noindex, nofollow, noarchive"
-    respond @closed_ratings "Gone" 410
+    # Страница оценок закрыта. Чтобы поднять снова — раскомментировать блок
+    # restore-ratings/ ниже и убрать handle с 404.
+    @closed_ratings path /ocenki-{$RATINGS_KEY_OLD} /ocenki-{$RATINGS_KEY_OLD}/* /ocenki-{$RATINGS_KEY} /ocenki-{$RATINGS_KEY}/*
+    handle @closed_ratings {
+        header X-Robots-Tag "noindex, nofollow, noarchive"
+        header Cache-Control "no-store"
+        respond "Not found" 404
+    }
+    # restore-ratings: handle_path /ocenki-{$RATINGS_KEY}/* {
+    #     reverse_proxy greentime-retro-ratings:8000
+    # }
     reverse_proxy /api/wishes greentime-wishes:8000 {
         header_up X-Greentime-Client-IP {remote_host}
+    }
+    # FAQ по страницам сайта (правится в админке)
+    reverse_proxy /api/page-faq admin-api:8001 {
+        header_down Cache-Control "no-store"
     }
     reverse_proxy /api/* site-api:8000 {
         header_up X-Greentime-Client-IP {remote_host}
@@ -43,9 +52,20 @@ admin.greentime.luxe {
     reverse_proxy admin-frontend:80
 }
 
-
-
-
+# SEO-лаборатория: тестовый сайт открыт для работы, но закрыт от индексации.
+test.greentime.luxe {
+    header X-Robots-Tag "noindex, nofollow, noarchive, noimageindex"
+    @static path /assets/* /media/*
+    header @static Cache-Control "public, max-age=86400"
+    encode zstd gzip
+    reverse_proxy /api/* site-api:8000
+    root * /srv/seo-lab/a
+    file_server
+    handle_errors {
+        rewrite * /404.html
+        file_server
+    }
+}
 
 povod.57-129-153-111.sslip.io {
     header {

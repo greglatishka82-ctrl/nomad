@@ -35,7 +35,7 @@ services:
     depends_on: {db: {condition: service_healthy}}
     volumes: [site_static:/app/app/static]
   admin-api:
-    image: gt-security-admin:20261123-panel
+    image: gt-security-admin:20261130-wishdelete
     restart: unless-stopped
     env_file: .env
     environment: {PORT: 8001}
@@ -46,15 +46,18 @@ services:
       timeout: 5s
       retries: 10
   site-frontend:
-    image: gt-wishes-site:20261123-i18n-drift2
+    image: gt-wishes-site:20261129-cab3d3
     restart: unless-stopped
     # APK раздаётся с диска сервера: файл не попадает в git (*.apk в .gitignore)
     # и не пересобирается вместе с образом.
     volumes:
+      - ../frontend:/usr/share/nginx/html
       - ./downloads:/usr/share/nginx/html/downloads:ro
   admin-frontend:
-    image: gt-wishes-admin:20261120
+    image: gt-wishes-admin:20261127-pagefaq2
     restart: unless-stopped
+    volumes:
+      - ../admin/runtime-html:/usr/share/nginx/html
   security-notifier:
     image: gt-security-security-bot:20261120-v2
     restart: unless-stopped
@@ -64,9 +67,13 @@ services:
   gateway:
     image: caddy:2.8-alpine
     restart: unless-stopped
+    environment:
+      RATINGS_KEY: ${RATINGS_KEY}
+      RATINGS_KEY_OLD: ${RATINGS_KEY_OLD}
     ports: ["80:80", "443:443"]
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./seo-lab:/srv/seo-lab:ro
       - caddy_data:/data
       - caddy_config:/config
     depends_on: [site-api, admin-api, site-frontend, admin-frontend]

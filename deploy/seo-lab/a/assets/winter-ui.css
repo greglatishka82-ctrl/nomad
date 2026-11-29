@@ -1,0 +1,65 @@
+/* test.greentime.luxe — animated snow + subtle frosty volume on booking buttons */
+
+.winter-snow {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  pointer-events: none;
+  overflow: hidden;
+}
+.winter-snow .flake {
+  position: absolute;
+  top: -12vh;
+  left: var(--x);
+  color: #fff;
+  font-size: var(--s);
+  line-height: 1;
+  opacity: 0;
+  text-shadow: 0 0 6px rgba(255, 255, 255, .85);
+  animation: winter-fall var(--d) linear var(--delay) infinite;
+  will-change: transform, opacity;
+}
+@keyframes winter-fall {
+  0% { transform: translate3d(0, -12vh, 0) rotate(0deg); opacity: 0; }
+  10% { opacity: var(--o); }
+  85% { opacity: var(--o); }
+  100% { transform: translate3d(var(--drift), 112vh, 0) rotate(320deg); opacity: 0; }
+}
+
+/* Original buttons, just more volume and a light frost */
+.btn.btn--tg,
+.btn.btn--wa {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, .38);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, .28);
+}
+.btn.btn--tg {
+  background-color: #229ED9;
+  background-image: linear-gradient(180deg, rgba(255,255,255,.25), rgba(255,255,255,0) 58%);
+  box-shadow: inset 0 2px 0 rgba(255,255,255,.45), inset 0 -6px 12px rgba(0,0,0,.18), 0 10px 26px rgba(34,158,217,.26);
+}
+.btn.btn--wa {
+  background-color: #25D366;
+  background-image: linear-gradient(180deg, rgba(255,255,255,.27), rgba(255,255,255,0) 58%);
+  box-shadow: inset 0 2px 0 rgba(255,255,255,.48), inset 0 -6px 12px rgba(0,0,0,.18), 0 10px 26px rgba(37,211,102,.24);
+}
+.btn.btn--tg:hover { box-shadow: inset 0 2px 0 rgba(255,255,255,.5), inset 0 -6px 12px rgba(0,0,0,.2), 0 16px 34px rgba(34,158,217,.38); }
+.btn.btn--wa:hover { box-shadow: inset 0 2px 0 rgba(255,255,255,.52), inset 0 -6px 12px rgba(0,0,0,.2), 0 16px 34px rgba(37,211,102,.36); }
+.btn.btn--tg::after,
+.btn.btn--wa::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 16% 26%, rgba(255,255,255,.55) 0 2px, transparent 3px),
+    radial-gradient(circle at 62% 16%, rgba(255,255,255,.42) 0 1.5px, transparent 2.5px),
+    radial-gradient(circle at 83% 68%, rgba(255,255,255,.38) 0 1px, transparent 2px),
+    linear-gradient(180deg, rgba(255,255,255,.18), rgba(255,255,255,0) 55%);
+  opacity: .8;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .winter-snow .flake { animation: none; opacity: var(--o); }
+}

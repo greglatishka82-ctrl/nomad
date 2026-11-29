@@ -26,8 +26,10 @@ a{color:inherit}
 .art:before{content:"";position:absolute;width:220px;height:220px;border-radius:50%;background:radial-gradient(circle,rgba(185,237,133,.18),transparent 68%)}
 .foot{margin-top:20px;font-size:13px;color:#7f978a;text-align:center}
 @media(max-width:760px){.card{grid-template-columns:1fr;text-align:left}.art{min-height:120px;order:-1}.art span{font-size:96px;letter-spacing:-4px}.lead{font-size:15px}.actions{width:100%}.actions .btn{flex:1 1 100%}.logo{font-size:17px}.logo img{width:38px;height:38px}}
-</style></head>
+</style><link rel="stylesheet" href="/assets/winter-ui.css?v=all3-20261129"></head>
 <body>
+<div class="winter-snow" aria-hidden="true"></div>
+<script src="/assets/winter-snow.js" defer></script>
 <header class="top"><a class="logo" href="/"><img src="/brand/greentime-neon-180.png" alt="GREENTIME"><span>GREEN<b>TIME</b></span></a></header>
 <main class="card">
 <div>
@@ -40,4 +42,17 @@ a{color:inherit}
 <div class="art" aria-hidden="true"><span>404</span></div>
 </main>
 <footer class="foot">GREENTIME · Павлодар · Братьев Дюсембиновых 5</footer>
+<!-- Yandex.Metrika counter -->
+<script type="text/javascript">
+(function(m,e,t,r,i,k,a){
+m[i]=m[i]||function(){(m[i].a=m[i].a||[]).push(arguments)};
+m[i].l=1*new Date();
+for (var j = 0; j < document.scripts.length; j++) {if (document.scripts[j].src === r) { return; }}
+k=e.createElement(t),a=e.getElementsByTagName(t)[0],k.async=1,k.src=r,a.parentNode.insertBefore(k,a)
+})(window, document,'script','https://mc.yandex.ru/metrika/tag.js?id=114750567', 'ym');
+ym(114750567, 'init', {ssr:true, webvisor:true, clickmap:true, ecommerce:"dataLayer", referrer: document.referrer, url: location.href, accurateTrackBounce:true, trackLinks:true});
+</script>
+<noscript><div><img src="https://mc.yandex.ru/watch/114750567" style="position:absolute; left:-9999px;" alt="" /></div></noscript>
+<!-- /Yandex.Metrika counter -->
+
 </body></html>
