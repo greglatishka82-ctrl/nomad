@@ -12,7 +12,7 @@ admin.greentime.57-129-153-111.sslip.io {
 
 greentime.luxe {
     encode zstd gzip
-    @disabled_mobile path /api/mobile /api/mobile/* /greentime.apk /nomad.apk
+    @disabled_mobile path /greentime.apk /nomad.apk
     respond @disabled_mobile "Not found" 404
     # Страница оценок закрыта. Чтобы поднять снова — раскомментировать блок
     # restore-ratings/ ниже и убрать handle с 404.
@@ -55,8 +55,11 @@ admin.greentime.luxe {
 # SEO-лаборатория: тестовый сайт открыт для работы, но закрыт от индексации.
 test.greentime.luxe {
     header X-Robots-Tag "noindex, nofollow, noarchive, noimageindex"
-    @static path /assets/* /media/*
+    @versionjson path /downloads/app-version.json
+    header @versionjson Cache-Control "no-store"
+    @static path /assets/* /media/* /downloads/*
     header @static Cache-Control "public, max-age=86400"
+    header @versionjson Cache-Control "no-store"
     encode zstd gzip
     reverse_proxy /api/* site-api:8000
     root * /srv/seo-lab/a
@@ -76,4 +79,15 @@ povod.57-129-153-111.sslip.io {
     }
     encode zstd gzip
     reverse_proxy povod-web:8000
+}
+# ITBROTHERS: isolated site and admin on temporary sslip.io domain
+itbrothers.57-129-153-111.sslip.io, admin.itbrothers.57-129-153-111.sslip.io {
+    header {
+        Strict-Transport-Security "max-age=31536000"
+        X-Content-Type-Options "nosniff"
+        Referrer-Policy "strict-origin-when-cross-origin"
+        X-Frame-Options "SAMEORIGIN"
+    }
+    encode zstd gzip
+    reverse_proxy itbrothers-app:8000
 }

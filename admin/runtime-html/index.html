@@ -10,8 +10,8 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   
-  <!-- Stylesheet -->  <script type="module" crossorigin src="/assets/main-own-client-20261119.js"></script>
-  <link rel="stylesheet" crossorigin href="/assets/main-BQGVbzxR.css"><link rel="stylesheet" href="/assets/newyear.css?v=16"><link rel="preload" as="image" href="/assets/newyear-top4.png"></head>
+  <!-- Stylesheet -->  <script type="module" crossorigin src="/assets/main-traffic-20261201.js"></script>
+  <link rel="stylesheet" crossorigin href="/assets/main-BQGVbzxR.css"><link rel="stylesheet" href="/assets/newyear.css?v=16"><link rel="preload" as="image" href="/assets/newyear-top4.png"><link rel="stylesheet" href="/css/payroll-admin.css?v=20261201c"><link rel="stylesheet" href="/css/traffic-v3.css?v=20261202"></head>
 <body>
 
   <div id="app-loading" role="status" aria-live="polite" style="position:fixed;inset:0;z-index:10000;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg, #f8fafc 0%, #edf2f7 50%, #e2e8f0 100%);color:#1e293b;font:600 16px Inter,Arial,sans-serif;">
@@ -107,6 +107,20 @@
             <svg viewBox="0 0 24 24"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
           </span>
           <span class="nav-label">Аналитика</span>
+        </button>
+
+        <button class="nav-item" data-page="traffic">
+          <span class="nav-icon">
+            <svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>
+          </span>
+          <span class="nav-label">Посещаемость</span>
+        </button>
+
+        <button class="nav-item" data-page="payroll">
+          <span class="nav-icon">
+            <svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="14" rx="2"/><path d="M2 10h20"/><circle cx="17" cy="15" r="1.5"/></svg>
+          </span>
+          <span class="nav-label">Зарплата</span>
         </button>
 
         <div class="nav-section-title">Сервисы</div>
@@ -784,7 +798,7 @@
         </div>
 
         <!-- 5. ANALYTICS PAGE -->
-        <div id="page-analytics" class="page"><div id="site-traffic"></div><div id="site-traffic-cabinet"></div>
+        <div id="page-analytics" class="page">
           <!-- Финансы: выручка по периодам -->
           <div class="card" id="finance-card">
             <div class="card-header">
@@ -1021,15 +1035,219 @@
           </div>
         </div>
 
+        <div id="page-traffic" class="page">
+          <div id="site-traffic"></div>
+          <div id="site-traffic-cabinet"></div>
+        </div>
+
+                <!-- PAYROLL PAGE -->
+        <div id="page-payroll" class="page">
+          <div class="payroll-start-note hidden" id="payroll-start-note"></div>
+
+          <div class="card" style="margin-bottom:18px;">
+            <div class="card-header">
+              <div>
+                <div class="card-title">💵 Зарплата инструкторов</div>
+                <p class="chart-hint">1 500 ₸ за первый визит, 2 000 ₸ за второй, 2 500 ₸ за третий, 3 000 ₸ за четвёртый и далее. Отсчёт — с 1 декабря 2026, 07:00 (Павлодар). Серия идёт подряд: состоявшееся занятие с другим инструктором начинает её заново, а отмена или перенос серию не прерывают. Пробные экзамены в расчёт не входят.</p>
+              </div>
+              <div class="row-inline payroll-no-print">
+                <span class="badge badge-info" id="payroll-updated">—</span>
+                <button class="btn btn-outline btn-sm" type="button" onclick="loadPayroll(true)">Обновить</button>
+                <button class="btn btn-outline btn-sm" type="button" onclick="window.print()">Печать</button>
+              </div>
+            </div>
+            <div class="payroll-kpis">
+              <div class="stat-card primary">
+                <div class="stat-header"><span class="stat-title">К выплате сейчас</span><span class="stat-icon">₸</span></div>
+                <div class="stat-value" id="payroll-kpi-unpaid">—</div>
+                <div class="stat-trend" id="payroll-kpi-unpaid-detail">— занятий</div>
+              </div>
+              <div class="stat-card">
+                <div class="stat-header"><span class="stat-title">Занятий за период</span><span class="stat-icon">📚</span></div>
+                <div class="stat-value" id="payroll-kpi-lessons">—</div>
+                <div class="stat-trend" id="payroll-kpi-lessons-detail">— клиентов</div>
+              </div>
+              <div class="stat-card">
+                <div class="stat-header"><span class="stat-title">Средняя ставка</span><span class="stat-icon">Ø</span></div>
+                <div class="stat-value" id="payroll-kpi-avg">—</div>
+                <div class="stat-trend" id="payroll-kpi-avg-detail">— начислено</div>
+              </div>
+              <div class="stat-card revenue">
+                <div class="stat-header"><span class="stat-title">Выплачено всего</span><span class="stat-icon">✓</span></div>
+                <div class="stat-value" id="payroll-kpi-paid">—</div>
+                <div class="stat-trend" id="payroll-kpi-paid-detail">—</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card" style="margin-bottom:18px;">
+            <div class="card-header">
+              <div>
+                <div class="card-title">К выплате по инструкторам</div>
+                <p class="chart-hint">Все неоплаченные занятия с начала системы. Сертификаты и пакеты входят в общее число и показаны отдельно. Кнопка фиксирует всю текущую сумму и обнуляет баланс, но счётчик визитов продолжает работать.</p>
+              </div>
+              <span class="badge badge-info">Цикл: 1/2 → остаток</span>
+            </div>
+            <div style="overflow-x:auto;">
+              <table class="data-table payroll-table">
+                <thead>
+                  <tr>
+                    <th>Инструктор</th>
+                    <th class="num">Не оплачено</th>
+                    <th class="num">1-е</th>
+                    <th class="num">2-е</th>
+                    <th class="num">3-е</th>
+                    <th class="num">4-е+</th>
+                    <th class="num">Сертиф./пакет</th>
+                    <th class="num">К выплате</th>
+                    <th>Следующая</th>
+                    <th class="payroll-no-print">Действия</th>
+                  </tr>
+                </thead>
+                <tbody id="payroll-instructors">
+                  <tr><td colspan="10" class="payroll-empty">Загрузка…</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card" style="margin-bottom:18px;">
+            <div class="card-header">
+              <div>
+                <div class="card-title">Аналитика за период</div>
+                <p class="chart-hint">Обновляется в реальном времени. Выручка считается по цене занятия. Столбец «Сертиф./пакет» — это часть занятий, оплаченная сертификатом или пакетом, а не доплата.</p>
+              </div>
+              <div class="row-inline payroll-no-print">
+                <button class="btn btn-outline btn-sm" type="button" data-payroll-quick="today" onclick="setPayrollQuickRange('today')">Сегодня</button>
+                <button class="btn btn-outline btn-sm" type="button" data-payroll-quick="week" onclick="setPayrollQuickRange('week')">7 дней</button>
+                <button class="btn btn-outline btn-sm" type="button" data-payroll-quick="month" onclick="setPayrollQuickRange('month')">Месяц</button>
+                <button class="btn btn-outline btn-sm" type="button" data-payroll-quick="all" onclick="setPayrollQuickRange('all')">С начала</button>
+              </div>
+            </div>
+            <div class="payroll-range-row payroll-no-print">
+              <label>с <input type="date" id="payroll-from" class="form-control"></label>
+              <label>по <input type="date" id="payroll-to" class="form-control"></label>
+              <button class="btn btn-primary btn-sm" type="button" onclick="applyPayrollRange()">Показать</button>
+              <span class="chart-hint" id="payroll-range-label"></span>
+            </div>
+            <div style="overflow-x:auto;">
+              <table class="data-table payroll-table">
+                <thead>
+                  <tr>
+                    <th>Инструктор</th>
+                    <th class="num">Занятий</th>
+                    <th class="num">1-е</th>
+                    <th class="num">2-е</th>
+                    <th class="num">3-е</th>
+                    <th class="num">4-е+</th>
+                    <th class="num">Сертиф./пакет</th>
+                    <th class="num">Начислено</th>
+                    <th class="num">Выручка</th>
+                    <th class="num">Остаётся</th>
+                    <th class="num">Возвраты</th>
+                  </tr>
+                </thead>
+                <tbody id="payroll-period-rows">
+                  <tr><td colspan="11" class="payroll-empty">Загрузка…</td></tr>
+                </tbody>
+                <tfoot id="payroll-period-total"></tfoot>
+              </table>
+            </div>
+          </div>
+
+          <div class="grid-2" style="margin-bottom:18px;">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <div class="card-title">Касса по дням</div>
+                  <p class="chart-hint">Деньги — оплата деньгами; сертификаты и пакеты — отдельной строкой.</p>
+                </div>
+              </div>
+              <div style="overflow-x:auto;max-height:430px;">
+                <table class="data-table payroll-day-table">
+                  <thead>
+                    <tr>
+                      <th>Дата</th>
+                      <th class="num">Занятий</th>
+                      <th class="num">Деньги</th>
+                      <th class="num">Сертиф./пакет</th>
+                      <th class="num">Начислено</th>
+                      <th class="num">Остаётся</th>
+                    </tr>
+                  </thead>
+                  <tbody id="payroll-days">
+                    <tr><td colspan="6" class="payroll-empty">Загрузка…</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <div class="card-title">Возвращаемость клиентов</div>
+                  <p class="chart-hint">Повторный визит к тому же инструктору повышает ставку: 2 000 → 2 500 → 3 000 ₸.</p>
+                </div>
+              </div>
+              <div id="payroll-return">
+                <p class="payroll-empty">Загрузка…</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <div class="card-title">История выплат</div>
+                <p class="chart-hint">Зафиксированные выплаты: кто, когда, за какой период и сколько получил.</p>
+              </div>
+            </div>
+            <div style="overflow-x:auto;">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Дата</th>
+                    <th>Инструктор</th>
+                    <th>Этап</th>
+                    <th class="num">Сумма</th>
+                    <th class="num">Занятий</th>
+                    <th>Период</th>
+                    <th>Кто выдал</th>
+                  </tr>
+                </thead>
+                <tbody id="payroll-history">
+                  <tr><td colspan="7" class="payroll-empty">Загрузка…</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="modal-backdrop modal-overlay hidden" id="payroll-modal">
+            <div class="modal-dialog modal-box">
+              <div class="modal-header">
+                <h3 id="payroll-modal-title">Выплата</h3>
+                <button class="modal-close btn-outline btn-sm" type="button" id="payroll-modal-close">✕</button>
+              </div>
+              <div class="modal-body" id="payroll-modal-body"></div>
+              <div class="modal-footer">
+                <button class="btn btn-outline" type="button" id="payroll-modal-cancel">Отмена</button>
+                <button class="btn btn-primary" type="button" id="payroll-modal-confirm">Подтвердить</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
         <!-- 6. CERTIFICATES PAGE -->
         <div id="page-packages" class="page">
           <div class="card" id="package-release-card" style="margin-bottom:20px">
             <div class="card-header"><div class="card-title">📦 Пакеты</div></div>
-            <p style="color:var(--text-secondary);margin-bottom:12px">Срок пакета — ровно 30 дней, пробный экзамен в подарок.</p>
-            <div style="display:flex;gap:8px;flex-wrap:wrap">
-              <button class="btn btn-primary" onclick="createPackage(6)">6 занятий · 55 000 ₸</button>
-              <button class="btn btn-primary" onclick="createPackage(10)">10 занятий · 90 000 ₸</button>
+            <p style="color:var(--text-secondary);margin-bottom:12px">Пакет — это фиксированное время занятия и количество занятий. Цена зависит от количества и времени.</p>
+            <div class="pkg-custom-grid" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:12px;">
+              <div class="form-group"><label>Название</label><input id="pkg-custom-name" class="form-control" value="Пакет занятий"></div>
+              <div class="form-group"><label>Время занятия</label><input id="pkg-custom-time" type="time" class="form-control" value="15:00"></div>
+              <div class="form-group"><label>Количество занятий</label><input id="pkg-custom-count" type="number" min="1" class="form-control" value="6"></div>
+              <div class="form-group"><label>Цена, ₸</label><input id="pkg-custom-price" type="number" min="1" class="form-control" value="55000"></div>
             </div>
+            <button class="btn btn-primary" onclick="createCustomPackage()">📦 Выпустить пакет</button>
             <div id="package-result" style="margin-top:12px"></div>
           </div>
           <div class="grid-2" style="margin-bottom:20px;">
@@ -1282,5 +1500,102 @@
     </div>
   </div>
 
-  <!-- Script File --><script src="/js/cabinet-clicks.js"></script><script src="/js/wishes-admin.js?v=2" defer></script><script src="/page-faq-admin.js" defer></script><script src="/assets/newyear.js?v=8" defer></script></body>
+  <!-- Script File --><script src="/js/cabinet-clicks.js"></script><script src="/js/wishes-admin.js?v=2" defer></script><script src="/page-faq-admin.js" defer></script><script src="/assets/newyear.js?v=8" defer></script>
+  <!-- Push-рассылка всем клиентам приложения -->
+  <button id="gt-push-open" onclick="document.getElementById('gt-push-modal').style.display='flex'" style="position:fixed;right:20px;bottom:20px;z-index:9998;border:0;border-radius:14px;padding:14px 18px;background:#00c853;color:#04220f;font:700 14px Inter,Arial,sans-serif;box-shadow:0 8px 24px #00c85355;cursor:pointer">📢 Push всем</button>
+  <div id="gt-push-modal" style="display:none;position:fixed;inset:0;background:#0f172a99;z-index:9999;align-items:center;justify-content:center;padding:20px">
+    <div style="width:min(520px,100%);background:#fff;border-radius:18px;padding:24px;box-shadow:0 24px 80px #0f172a55">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
+        <h3 style="margin:0;font:700 20px Inter,Arial,sans-serif;color:#0f172a">Рассылка push</h3>
+        <button id="gt-push-close" style="border:0;background:transparent;font-size:22px;cursor:pointer;color:#64748b">✕</button>
+      </div>
+      <label style="display:block;font:600 12px Inter,Arial,sans-serif;color:#64748b;margin-bottom:6px">Заголовок</label>
+      <input id="gt-push-title" value="GREENTIME" maxlength="120" style="width:100%;box-sizing:border-box;border:1px solid #e2e8f0;border-radius:10px;padding:11px 12px;font:14px Inter,Arial,sans-serif;margin-bottom:14px">
+      <label style="display:block;font:600 12px Inter,Arial,sans-serif;color:#64748b;margin-bottom:6px">Текст</label>
+      <textarea id="gt-push-text" maxlength="1000" rows="4" placeholder="Например: завтра площадка работает с 10:00" style="width:100%;box-sizing:border-box;border:1px solid #e2e8f0;border-radius:10px;padding:11px 12px;font:14px Inter,Arial,sans-serif;resize:vertical"></textarea>
+      <div id="gt-push-status" style="min-height:20px;margin:12px 0;font:13px Inter,Arial,sans-serif;color:#64748b"></div>
+      <div style="display:flex;gap:10px;justify-content:flex-end">
+        <button id="gt-push-cancel" style="border:1px solid #e2e8f0;background:#fff;border-radius:10px;padding:10px 16px;font:600 14px Inter,Arial,sans-serif;cursor:pointer">Отмена</button>
+        <button id="gt-push-send" style="border:0;background:#00c853;color:#04220f;border-radius:10px;padding:10px 18px;font:700 14px Inter,Arial,sans-serif;cursor:pointer">Отправить всем</button>
+      </div>
+    </div>
+  </div>
+  <script>
+  (() => {
+    const open = document.getElementById('gt-push-open');
+    const modal = document.getElementById('gt-push-modal');
+    const close = document.getElementById('gt-push-close');
+    const cancel = document.getElementById('gt-push-cancel');
+    const send = document.getElementById('gt-push-send');
+    const title = document.getElementById('gt-push-title');
+    const text = document.getElementById('gt-push-text');
+    const status = document.getElementById('gt-push-status');
+    if (!open || !modal) return;
+    const show = () => { modal.style.display = 'flex'; status.textContent = ''; text.focus(); };
+    const hide = () => { modal.style.display = 'none'; };
+    open.addEventListener('click', show);
+    close.addEventListener('click', hide);
+    cancel.addEventListener('click', hide);
+    modal.addEventListener('click', (e) => { if (e.target === modal) hide(); });
+    send.addEventListener('click', async () => {
+      const value = text.value.trim();
+      if (!value) { status.textContent = 'Введите текст.'; return; }
+      send.disabled = true;
+      status.textContent = 'Отправка…';
+      try {
+        const resp = await fetch('/api/admin/support/broadcast/push', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({title: title.value.trim() || 'GREENTIME', text: value}),
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok) throw new Error(data.detail || ('HTTP ' + resp.status));
+        status.textContent = 'Отправлено устройств: ' + (data.sent ?? 0);
+        text.value = '';
+      } catch (e) {
+        status.textContent = 'Ошибка: ' + e.message;
+      } finally {
+        send.disabled = false;
+      }
+    });
+  })();
+  </script>
+  <script src="/js/gt-push.js?v=1" defer></script>
+<script src="/js/payroll-admin.js?v=20261201f" defer></script>
+<script>
+async function createCustomPackage() {
+  const name = (document.getElementById('pkg-custom-name').value || '').trim() || 'Пакет занятий';
+  const time = document.getElementById('pkg-custom-time').value || '';
+  const count = parseInt(document.getElementById('pkg-custom-count').value, 10);
+  const price = parseInt(document.getElementById('pkg-custom-price').value, 10);
+  const result = document.getElementById('package-result');
+  if (!Number.isFinite(count) || count <= 0 || !Number.isFinite(price) || price <= 0) {
+    result.innerHTML = '<div class="alert alert-error">Укажите количество занятий и цену больше 0</div>';
+    return;
+  }
+  const payload = {
+    name: time ? name + ' · ' + time : name,
+    sessions_count: count,
+    price: price,
+    validity_days: 30,
+    bonus_exam: true,
+    description: time ? 'Время занятия: ' + time : null
+  };
+  try {
+    const resp = await fetch('/api/admin/packages', {
+      method: 'POST',
+      credentials: 'include',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(payload)
+    });
+    const data = await resp.json();
+    if (!resp.ok) throw new Error(data.detail || 'Ошибка');
+    result.innerHTML = '<div class="alert alert-success">Пакет выпущен. Код: <strong>' + data.code + '</strong></div>';
+  } catch (e) {
+    result.innerHTML = '<div class="alert alert-error">' + e.message + '</div>';
+  }
+}
+</script>
+<script type="module" src="/js/traffic-v3.js?v=20261202"></script><script src="/js/package-new.js?v=5" defer></script>
+</body>
 </html>

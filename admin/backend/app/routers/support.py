@@ -19,7 +19,7 @@ from app.models.models import (
 )
 from app.services.activity_log import record_admin_action
 from app.services.phone_utils import normalize_phone
-from app.services.push_service import send_push_to_user
+from app.services.push_service import send_push_to_all, send_push_to_user
 
 router = APIRouter(prefix="/api/admin/support", tags=["admin-support"])
 
@@ -684,6 +684,29 @@ async def set_broadcast_status(
         "is_sent": row.is_sent,
         "sent_at": row.sent_at.isoformat() if row.sent_at else None,
     }
+
+
+class PushBroadcastRequest(BaseModel):
+    title: str = Field(default="GREENTIME", max_length=120)
+    text: str = Field(min_length=1, max_length=1000)
+
+
+@router.post("/broadcast/push")
+async def push_broadcast(
+    body: PushBroadcastRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+):
+    """Отправляет push всем клиентам, у которых есть FCM-токен."""
+    username = _require_admin(request)
+    title = body.title.strip() or "GREENTIME"
+    text = body.text.strip()
+    sent = await send_push_to_all(title, text, {"type": "broadcast"})
+    await record_admin_action(
+        db, username, "support_broadcast_push",
+        f"Администратор отправил push всем: «{text[:80]}» (доставлено: {sent}).",
+    )
+    return {"ok": True, "sent": sent}
 
 
 @router.post("/broadcast/reset")

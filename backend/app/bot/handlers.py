@@ -34,6 +34,9 @@ from app.services.client_lifecycle import (
     reactivate_deleted_client,
 )
 from app.services.phone_utils import normalize_phone
+from app.services.referral_wallet import (
+    REFERRAL_DISCOUNT, add_tickets, get_tickets, has_completed_lesson, spend_ticket,
+)
 
 logger = logging.getLogger(__name__)
 router = Router()
@@ -986,7 +989,7 @@ async def _finalize_booking_with_hold(message: Message, state: FSMContext, teleg
                     )
                 )
                 referrer = ref_result.scalar_one_or_none()
-                if referrer:
+                if referrer and await has_completed_lesson(db, referrer.id):
                     referred_by = referrer.id
 
             client = Client(
@@ -1001,6 +1004,7 @@ async def _finalize_booking_with_hold(message: Message, state: FSMContext, teleg
 
             if referred_by:
                 db.add(ReferralRecord(referrer_client_id=referred_by, referred_client_id=client.id))
+                await add_tickets(db, client.id, 1)
 
         active_count_result = await db.execute(
             select(func.count()).select_from(Booking).where(
@@ -1154,29 +1158,16 @@ async def _finalize_booking_with_hold(message: Message, state: FSMContext, teleg
         
         # Реферальная скидка доступна другу только после того, как пригласивший
         # уже завершил хотя бы одно занятие.
+        # Талоны: один талон — 1 000 ₸ на одно занятие, за занятие списываем один.
         referral_discount = 0
-        if client.referral_discount_available and price > 0:
-            existing_referral_booking = (await db.execute(
-                select(func.count()).select_from(Booking).where(
-                    Booking.client_id == client.id,
-                    Booking.referral_discount_amount > 0,
-                    Booking.status.in_(["pending", "planned", "confirmed", "in_progress", "completed"]),
-                )
-            )).scalar() or 0
-            referral_eligible = False
+        if price > 0 and await get_tickets(db, client.id) > 0:
+            referral_eligible = True
             if client.referred_by_client_id:
-                referral_eligible = bool((await db.execute(
-                    select(func.count()).select_from(Booking).where(
-                        Booking.client_id == client.referred_by_client_id,
-                        Booking.status == "completed",
-                    )
-                )).scalar() or 0)
-            else:
-                # Reward earned by the referrer after the friend's first lesson.
-                referral_eligible = True
-            if referral_eligible and not existing_referral_booking:
-                referral_discount = min(1000, price)
+                referral_eligible = await has_completed_lesson(db, client.referred_by_client_id)
+            if referral_eligible:
+                referral_discount = min(REFERRAL_DISCOUNT, price)
                 price -= referral_discount
+                await spend_ticket(db, client.id)
 
         gender_map = {"male": "male", "female": "female", "any": "any"}
         instructor_gender = gender_map.get(data.get("instructor_gender", "any"), "any")
@@ -1489,7 +1480,7 @@ async def process_phone(message: Message, state: FSMContext):
                             Client.is_deleted == False,
                         )
                     )).scalar_one_or_none()
-                    if referrer:
+                    if referrer and await has_completed_lesson(db, referrer.id):
                         referred_by = referrer.id
                 client = Client(
                     telegram_id=str(message.from_user.id), name=data["client_name"],
@@ -1500,6 +1491,7 @@ async def process_phone(message: Message, state: FSMContext):
                 await db.flush()
                 if referred_by:
                     db.add(ReferralRecord(referrer_client_id=referred_by, referred_client_id=client.id))
+                    await add_tickets(db, client.id, 1)
                 await db.commit()
                 await _log_event(db, "new_client", f"Новый клиент зарегистрирован: {data['client_name']}, телефон: {phone}", client_id=client.id, source="telegram")
     except Exception:
@@ -2617,13 +2609,20 @@ async def referral_command(message: Message):
             select(func.count()).select_from(ReferralRecord).where(ReferralRecord.referrer_client_id == client.id)
         )
         ref_count = ref_count_result.scalar() or 0
+        tickets = await get_tickets(db, client.id)
     link = f"https://t.me/green_time_drive_bot?start={client.referral_code}"
+    tickets_line = (
+        f"Ваши скидки: {tickets} по 1 000 ₸. На одно занятие действует одна."
+        if tickets else
+        "Скидок пока нет. Она появится, когда приглашённый друг пройдёт первое занятие."
+    )
     await message.answer(
         f"🎁 <b>Реферальная программа</b>\n\n"
-        f"Пригласите друга — и он получит скидку 1000 ₸ на первое занятие,\n"
+        f"Пригласите друга — и он получит скидку 1 000 ₸ на первое занятие,\n"
         f"если введёт ваш код при регистрации!\n\n"
         f"Ваша ссылка:\n{link}\n\n"
-        f"Приведено друзей: {ref_count}",
+        f"Приведено друзей: {ref_count}\n"
+        f"{tickets_line}",
         parse_mode="HTML",
         reply_markup=MAIN_KEYBOARD,
     )

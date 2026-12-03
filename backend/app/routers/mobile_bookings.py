@@ -38,6 +38,7 @@ from app.services.booking_service import (
     find_best_instructor, find_best_instructor_with_location, reserve_vehicle_capacity
 )
 from app.routers.mobile_auth import get_current_user
+from app.services.referral_wallet import REFERRAL_DISCOUNT, get_tickets, has_completed_lesson, spend_ticket
 
 router = APIRouter(prefix="/api/mobile", tags=["mobile-bookings"])
 HISTORY_PAGE_SIZE = 7
@@ -520,27 +521,15 @@ async def create_booking(
     certificate_amount = 0
 
     referral_discount_amount = 0
-    if price > 0 and user.referral_discount_available:
-        existing_referral_booking = (await db.execute(
-            select(func.count()).select_from(Booking).where(
-                Booking.client_id == user.id,
-                Booking.referral_discount_amount > 0,
-                Booking.status.in_(["pending", "reschedule_pending", "planned", "confirmed", "in_progress", "completed"]),
-            )
-        )).scalar() or 0
-        referral_eligible = False
+    # Талоны: один талон — 1 000 ₸ на одно занятие. За занятие списываем один.
+    if price > 0 and await get_tickets(db, user.id) > 0:
+        referral_eligible = True
         if user.referred_by_client_id:
-            referral_eligible = bool((await db.execute(
-                select(func.count()).select_from(Booking).where(
-                    Booking.client_id == user.referred_by_client_id,
-                    Booking.status == "completed",
-                )
-            )).scalar() or 0)
-        else:
-            referral_eligible = True
-        if referral_eligible and not existing_referral_booking:
-            referral_discount_amount = min(1000, price)
+            referral_eligible = await has_completed_lesson(db, user.referred_by_client_id)
+        if referral_eligible:
+            referral_discount_amount = min(REFERRAL_DISCOUNT, price)
             price -= referral_discount_amount
+            await spend_ticket(db, user.id)
 
     package_purchase = None
     package_bonus_exam_used = False
@@ -685,7 +674,7 @@ async def cancel_booking(
     if (booking.completed_at is not None or
         datetime.combine(booking.booking_date, booking.start_time) <= datetime.now(TIMEZONE).replace(tzinfo=None)):
         raise HTTPException(status_code=409, detail="Занятие уже началось или завершено. Обратитесь к администратору.")
-    if booking.status not in ["planned", "confirmed"]:
+    if booking.status not in ["pending", "planned", "confirmed"]:
         raise HTTPException(status_code=400, detail="Cannot cancel this booking")
     await _ensure_client_is_not_blocked(db, user.id)
     
@@ -777,7 +766,7 @@ async def reschedule_booking(
     if (booking.completed_at is not None or
         datetime.combine(booking.booking_date, booking.start_time) <= datetime.now(TIMEZONE).replace(tzinfo=None)):
         raise HTTPException(status_code=409, detail="Занятие уже началось или завершено. Обратитесь к администратору.")
-    if booking.status not in ["planned", "confirmed"]:
+    if booking.status not in ["pending", "planned", "confirmed"]:
         raise HTTPException(status_code=400, detail="Cannot reschedule this booking")
 
     new_date = date.fromisoformat(body.new_date)
@@ -901,7 +890,7 @@ async def confirm_booking(
         raise HTTPException(status_code=404, detail="Booking not found")
     if booking.completed_at is not None:
         raise HTTPException(status_code=409, detail="Занятие уже завершено.")
-    if booking.status not in ["planned", "confirmed"]:
+    if booking.status not in ["pending", "planned", "confirmed"]:
         raise HTTPException(status_code=400, detail="Нельзя изменить эту запись")
     if not body.coming:
         await _ensure_client_is_not_blocked(db, user.id)

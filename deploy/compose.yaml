@@ -18,27 +18,46 @@ services:
     image: gt-security-site:20261120-v2
     restart: unless-stopped
     env_file: .env
-    environment: {PORT: 8000, START_BOTS: "false", MOBILE_BOOKING_ENABLED: "false"}
+    environment: {PORT: 8000, START_BOTS: "false", MOBILE_BOOKING_ENABLED: "true"}
     depends_on: {db: {condition: service_healthy}}
-    volumes: [site_static:/app/app/static]
+    volumes:
+      - site_static:/app/app/static
+      - /opt/nomad/backend/app/site_traffic.py:/app/app/site_traffic.py:ro
+      - /opt/nomad/backend/app/routers/mobile_extras.py:/app/app/routers/mobile_extras.py:ro
+      - /opt/nomad/backend/app/routers/mobile_bookings.py:/app/app/routers/mobile_bookings.py:ro
+      - /opt/nomad/backend/app/routers/mobile_auth.py:/app/app/routers/mobile_auth.py:ro
+      - /opt/nomad/backend/app/services/referral_wallet.py:/app/app/services/referral_wallet.py:ro
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
       interval: 15s
       timeout: 5s
       retries: 10
   bot-worker:
-    image: gt-events-bot:20261121-panel
+    image: gt-events-bot:20261201-no-exam-rating
     restart: unless-stopped
     env_file: .env
     environment: {START_BOTS: "true"}
     command: ["python", "bot_worker.py"]
     depends_on: {db: {condition: service_healthy}}
-    volumes: [site_static:/app/app/static]
+    volumes:
+      - site_static:/app/app/static
+      - /opt/nomad/deploy/secrets/firebase-service-account.json:/secrets/firebase-service-account.json:ro
+      - /opt/nomad/backend/app/bot/handlers.py:/app/app/bot/handlers.py:ro
+      - /opt/nomad/backend/app/bot/instructor_handlers.py:/app/app/bot/instructor_handlers.py:ro
+      - /opt/nomad/backend/app/services/referral_wallet.py:/app/app/services/referral_wallet.py:ro
   admin-api:
-    image: gt-security-admin:20261130-wishdelete
+    image: gt-security-admin:20261201-block-a
     restart: unless-stopped
     env_file: .env
     environment: {PORT: 8001}
+    volumes:
+      - /opt/nomad/admin/backend/app/auto_booking.py:/app/app/auto_booking.py:ro
+      - /opt/nomad/admin/backend/app/site_traffic.py:/app/app/site_traffic.py:ro
+      - /opt/nomad/admin/backend/app/services/push_service.py:/app/app/services/push_service.py:ro
+      - /opt/nomad/admin/backend/app/routers/support.py:/app/app/routers/support.py:ro
+      - /opt/nomad/admin/backend/app/routers/admin.py:/app/app/routers/admin.py:ro
+      - /opt/nomad/deploy/secrets/google-analytics.json:/secrets/google-analytics.json:ro
+      - /opt/nomad/deploy/secrets/firebase-service-account.json:/secrets/firebase-service-account.json:ro
     depends_on: {db: {condition: service_healthy}}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health')"]
@@ -53,6 +72,7 @@ services:
     volumes:
       - ../frontend:/usr/share/nginx/html
       - ./downloads:/usr/share/nginx/html/downloads:ro
+      - ./site-frontend.conf:/etc/nginx/conf.d/default.conf:ro
   admin-frontend:
     image: gt-wishes-admin:20261127-pagefaq2
     restart: unless-stopped

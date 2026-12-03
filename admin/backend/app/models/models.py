@@ -621,3 +621,56 @@ class BroadcastStatus(Base):
     sent_at = Column(DateTime, nullable=True)
     updated_at = Column(DateTime, default=now_kz, nullable=False)
 
+
+class InstructorPayout(Base):
+    """Зафиксированная выплата инструктору.
+
+    Две выплаты образуют цикл: first_half («1/2 ЗП») и remainder
+    («Остаток ЗП»). Сумма выплаты — это весь неоплаченный остаток на момент
+    нажатия кнопки; визиты клиентов при этом не сбрасываются.
+    """
+    __tablename__ = "instructor_payouts"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    instructor_id = Column(
+        Integer, ForeignKey("instructors.id", ondelete="CASCADE"), nullable=False, index=True,
+    )
+    amount = Column(Integer, nullable=False)
+    # Имя храним рядом с выплатой: история останется читаемой, даже если
+    # инструктора позже удалят или переименуют.
+    instructor_name = Column(String(200), nullable=True)
+    # first_half | remainder
+    stage = Column(String(20), nullable=False)
+    lessons_count = Column(Integer, nullable=False, default=0)
+    period_start = Column(Date, nullable=True)
+    period_end = Column(Date, nullable=True)
+    created_by = Column(String(100), nullable=True)
+    created_at = Column(DateTime, default=now_kz, nullable=False)
+
+    instructor = relationship("Instructor")
+    items = relationship(
+        "InstructorPayoutItem", back_populates="payout", cascade="all, delete-orphan",
+    )
+
+
+class InstructorPayoutItem(Base):
+    """Какое занятие вошло в какую выплату.
+
+    Уникальность booking_id не даёт оплатить одно занятие дважды даже при
+    повторном нажатии кнопки или одновременной работе двух администраторов.
+    """
+    __tablename__ = "instructor_payout_items"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    payout_id = Column(
+        Integer, ForeignKey("instructor_payouts.id", ondelete="CASCADE"), nullable=False, index=True,
+    )
+    booking_id = Column(
+        Integer, ForeignKey("bookings.id", ondelete="CASCADE"), nullable=False,
+        unique=True, index=True,
+    )
+    rate = Column(Integer, nullable=False)
+
+    payout = relationship("InstructorPayout", back_populates="items")
+    booking = relationship("Booking")
+

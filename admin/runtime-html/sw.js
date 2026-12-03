@@ -1,4 +1,4 @@
-const CACHE = 'greentime-admin-shell-v22';
+const CACHE = 'greentime-admin-shell-v28';
 const SHELL_KEY = '/__greentime-admin-shell';
 
 async function fetchAndCache(request) {

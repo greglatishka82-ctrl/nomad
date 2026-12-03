@@ -61,7 +61,7 @@ async def _handle_booking(booking_id):
         if not booking or booking.status not in EVENT_FOR_STATUS:
             return
         status = booking.status
-        if status == 'pending' and booking.source != 'telegram':
+        if status == 'pending' and booking.source not in ('telegram', 'mobile'):
             return
         event = (await db.execute(
             select(Event).where(Event.booking_id == booking.id,
@@ -69,7 +69,7 @@ async def _handle_booking(booking_id):
             .order_by(Event.id.desc()).limit(1)
         )).scalar_one_or_none()
         enabled_at = (await db.execute(text("SELECT enabled_at FROM auto_booking_settings WHERE id=1"))).scalar_one_or_none()
-        if (not event or event.source != 'telegram' or not event.created_at or not enabled_at
+        if (not event or event.source not in ('telegram', 'mobile') or not event.created_at or not enabled_at
                 or event.created_at < enabled_at
                 or event.created_at > admin.now_kz() - timedelta(seconds=WAIT_SECONDS)):
             return
@@ -124,8 +124,8 @@ async def process_due():
           ) e ON true
           JOIN auto_booking_settings s ON s.id=1
           WHERE b.status IN ('pending','reschedule_pending','cancellation_pending')
-            AND (b.status <> 'pending' OR b.source='telegram')
-            AND e.source='telegram' AND e.created_at>=s.enabled_at
+            AND (b.status <> 'pending' OR b.source IN ('telegram','mobile'))
+            AND e.source IN ('telegram','mobile') AND e.created_at>=s.enabled_at
             AND e.created_at <= (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Almaty') - interval '30 seconds'
             AND NOT EXISTS (SELECT 1 FROM auto_booking_failures f WHERE f.event_id=e.id)
           ORDER BY e.created_at, e.id LIMIT 25

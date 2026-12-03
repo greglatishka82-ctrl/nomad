@@ -22,6 +22,7 @@ from app.config import settings
 from app.database import get_db
 from app.services.client_lifecycle import find_client_by_phone, reactivate_deleted_client
 from app.services.phone_utils import normalize_phone, phones_match
+from app.services import payroll as payroll_service
 
 # Павлодар / Алматы — UTC+6
 KZ_TZ = ZoneInfo("Asia/Almaty")
@@ -4909,6 +4910,73 @@ async def instructor_load(
     return [{"name": name, "bookings": count} for name, count in rows]
 
 
+class PayrollPayRequest(BaseModel):
+    instructor_id: int
+    stage: str
+
+
+@router.get("/payroll/overview")
+async def payroll_overview(
+    request: Request,
+    date_from: Optional[str] = Query(None),
+    date_to: Optional[str] = Query(None),
+    db: AsyncSession = Depends(get_db),
+):
+    """Зарплата инструкторов: аналитика периода и текущие суммы к выплате."""
+    _get_admin_username(request)
+    today = today_kz()
+    try:
+        start = date.fromisoformat(date_from) if date_from else payroll_service.PAYROLL_START_DATE
+        end = date.fromisoformat(date_to) if date_to else max(payroll_service.PAYROLL_START_DATE, today)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Неверная дата периода")
+    if start > end:
+        start, end = end, start
+    if (end - start).days > 366:
+        raise HTTPException(status_code=400, detail="Период не должен превышать 366 дней")
+    return await payroll_service.overview(db, start, end)
+
+
+@router.get("/payroll/instructor/{instructor_id}")
+async def payroll_instructor_details(
+    instructor_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+):
+    """Расшифровка неоплаченных занятий инструктора."""
+    _get_admin_username(request)
+    return await payroll_service.instructor_details(db, instructor_id)
+
+
+@router.post("/payroll/pay")
+async def payroll_pay(
+    payload: PayrollPayRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+):
+    """Зафиксировать выплату и обнулить текущий баланс инструктора."""
+    username = _get_admin_username(request)
+    if payload.stage not in ("first_half", "remainder"):
+        raise HTTPException(status_code=400, detail="Неверный этап выплаты")
+    try:
+        return await payroll_service.pay(db, payload.instructor_id, payload.stage, username)
+    except payroll_service.PayrollStageError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc))
+    except payroll_service.PayrollError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc))
+
+
+@router.get("/payroll/history")
+async def payroll_history(
+    request: Request,
+    limit: int = 40,
+    db: AsyncSession = Depends(get_db),
+):
+    """История зафиксированных выплат."""
+    _get_admin_username(request)
+    return await payroll_service.history(db, limit)
+
+
 @router.get("/analytics/booking-sources")
 async def booking_sources(request: Request, db: AsyncSession = Depends(get_db)):
     """Count booking actions by channel; clients may appear in every channel."""
@@ -7248,6 +7316,10 @@ async def delete_client(request: Request, client_id: int, db: AsyncSession = Dep
     # history. Authentication code rejects deleted clients even though their
     # identity and referral data remain intact.
     client.is_deleted = True
+    # Номер и Telegram освобождаются: после удаления этого человека нет в базе,
+    # и при следующей записи он создаётся как новый клиент.
+    client.phone = None
+    client.telegram_id = None
     await db.commit()
     await _audit(db, username, "delete_client", f"Администратор удалил клиента «{name}».")
     return {"ok": True}
@@ -7344,7 +7416,7 @@ async def assign_package_to_client(
         remaining_sessions=package.sessions_count,
         is_active=True,
         expires_at=now_kz() + timedelta(days=package.validity_days or 30),
-        remaining_bonus_exams=1 if package.bonus_exam else 0,
+        remaining_bonus_exams=0,
     )
     db.add(client_package)
     await db.commit()
@@ -8335,13 +8407,23 @@ async def list_packages(request: Request, db: AsyncSession = Depends(get_db)):
     result = await db.execute(select(Package).order_by(Package.id))
     packages = result.scalars().all()
     assigned_rows = await db.execute(
-        select(ClientPackage.package_id, Client.id, Client.name, Client.phone)
+        select(
+            ClientPackage.package_id, Client.id, Client.name, Client.phone,
+            ClientPackage.expires_at, ClientPackage.remaining_sessions,
+        )
         .join(Client, Client.id == ClientPackage.client_id)
         .order_by(ClientPackage.purchased_at.desc())
     )
     assigned_to = {}
-    for package_id, client_id, client_name, client_phone in assigned_rows.all():
-        assigned_to.setdefault(package_id, {"id": client_id, "name": client_name, "phone": client_phone})
+    for (package_id, client_id, client_name, client_phone,
+         expires_at, remaining_sessions) in assigned_rows.all():
+        assigned_to.setdefault(package_id, {
+            "id": client_id,
+            "name": client_name,
+            "phone": client_phone,
+            "expires_at": expires_at.isoformat() if expires_at else None,
+            "remaining_sessions": remaining_sessions,
+        })
     return [
         {
             "id": p.id,
@@ -8356,6 +8438,8 @@ async def list_packages(request: Request, db: AsyncSession = Depends(get_db)):
             "assigned_client_id": assigned_to.get(p.id, {}).get("id"),
             "assigned_client_name": assigned_to.get(p.id, {}).get("name"),
             "assigned_client_phone": assigned_to.get(p.id, {}).get("phone"),
+            "assigned_expires_at": assigned_to.get(p.id, {}).get("expires_at"),
+            "assigned_remaining_sessions": assigned_to.get(p.id, {}).get("remaining_sessions"),
             "is_available": p.is_active and p.id not in assigned_to,
         }
         for p in packages
@@ -8386,7 +8470,7 @@ async def create_package(request: Request, body: PackageCreate, db: AsyncSession
         price=body.price,
         description=body.description,
         validity_days=max(1, body.validity_days),
-        bonus_exam=True,
+        bonus_exam=False,
         code=package_code,
         offline_operation_id=operation_id,
     )
@@ -8431,15 +8515,41 @@ async def update_package(request: Request, package_id: int, body: PackageUpdate,
 
 @router.delete("/packages/{package_id}")
 async def delete_package(request: Request, package_id: int, db: AsyncSession = Depends(get_db)):
+    """Убирает пакет у клиента.
+
+    Если пакет уже использовался в занятиях, строка пакета сохраняется
+    (иначе потеряется история), но пакет отвязывается от клиента и
+    деактивируется. Если не использовался — удаляется полностью.
+    """
     username = _get_admin_username(request)
     pkg = await db.get(Package, package_id)
     if not pkg:
         raise HTTPException(status_code=404, detail="Пакет не найден")
     package_label = f"«{pkg.name}» ({pkg.code})"
+
+    await db.execute(sa_delete(ClientPackage).where(ClientPackage.package_id == pkg.id))
+    used = (await db.execute(
+        select(func.count()).select_from(Booking).where(Booking.package_id == pkg.id)
+    )).scalar() or 0
+
+    if used:
+        pkg.is_active = False
+        await db.commit()
+        await _audit(
+            db, username, "package_unassigned",
+            f"Администратор отвязал пакет {package_label} от клиента и деактивировал его "
+            f"(в пакете уже есть занятия: {used}).",
+        )
+        return {
+            "ok": True,
+            "kept": True,
+            "message": "Пакет отвязан от клиента и деактивирован: в нём уже есть занятия, история сохранена.",
+        }
+
     await db.delete(pkg)
     await db.commit()
     await _audit(db, username, "package_deleted", f"Администратор удалил пакет {package_label}.")
-    return {"ok": True}
+    return {"ok": True, "deleted": True, "message": "Пакет удалён."}
 
 
 # ==================== ПОДСЧЁТ ЗАНЯТИЙ ПО ПАКЕТУ (Задача 18) ====================

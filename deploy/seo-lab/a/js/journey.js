@@ -52,7 +52,23 @@ $('scoreSeries').innerHTML=data.series.map(s=>'<div class="score-point">'+esc(da
 const earned=data.categories.flatMap(c=>c.skills.filter(s=>s.rating>=4).map(s=>({...s,category:c.shortTitle}))).sort((a,b)=>b.rating-a.rating);
 achievement=earned[0]||null;
 renderAchievement();
+renderExamReadiness();
 $('status').hidden=true;$('content').hidden=false;
+}
+function renderExamReadiness(){
+const panel=$('examReady');if(!panel)return;
+const site=data.categories.find(c=>c.id==='site');
+const skills=site?site.skills.filter(s=>(s.kind||'main')==='main'):[];
+const rated=skills.filter(s=>s.rating!=null),total=skills.length,assessed=rated.length;
+const weak=rated.filter(s=>s.rating<=3).sort((a,b)=>a.rating-b.rating);
+let percent=null,status='unknown';
+if(total&&assessed===total){percent=Math.round(rated.reduce((n,s)=>n+s.rating,0)/(total*5)*100);const min=Math.min.apply(null,rated.map(s=>s.rating));status=min>=4?'ready':(min===3&&weak.length*2<=total?'almost':'early')}
+const badge=$('examReadyBadge'),value=$('examReadyValue'),note=$('examReadyNote'),bar=$('examReadyBar'),list=$('examReadyWeak');
+badge.className='exam-ready__badge'+(status==='ready'?' is-ready':status==='almost'?' is-almost':status==='early'?' is-early':'');
+badge.textContent=status==='ready'?'Готов к экзамену':status==='almost'?'Почти готов':status==='early'?'Пока рано':'Мало оценок';
+if(percent===null){value.innerHTML=esc('Оценено '+assessed+' из '+total)+' <small>упражнений</small>';note.textContent='Готовность покажу, когда инструктор оценит все десять упражнений площадки.';bar.style.width='0%'}
+else{value.innerHTML=esc(percent)+'%';note.textContent='Средний балл по десяти упражнениям площадки. Сданным считается упражнение с оценкой 4 или 5.';bar.style.width=percent+'%'}
+list.innerHTML=weak.slice(0,3).map(s=>'<li>'+esc(s.name)+'<b>'+esc(s.rating)+'/5</b></li>').join('');
 }
 function openLesson(i,trigger){const h=data.history[i];if(!h)return;lastTrigger=trigger;const n=extras.notes[String(h.booking_id)]||{};$('lessonDetail').innerHTML='<h2>Занятие '+(data.history.length-i)+'</h2><p class="lesson-meta">'+esc(date(h.date))+' · '+esc(h.time)+' · '+esc(h.instructor)+'</p>'+flatten(h).map(s=>'<div class="lesson-skill"><strong>'+esc(s.name)+'</strong><span>'+esc(levels[s.value])+' · '+s.value+'/5</span></div>').join('')+(!flatten(h).length?'<p class="empty">Навыки на этом занятии не оценивались.</p>':'')+(h.comment?'<p class="lesson-comment">'+esc(h.comment)+'</p>':'')+(n.goal?'<p class="muted"><b>Цель после урока:</b> '+esc(n.goal)+'</p>':'')+(n.feeling?'<p class="muted"><b>Ваше впечатление:</b> '+esc(feelings[n.feeling])+'</p>':'')+(n.reflection?'<p class="lesson-comment">'+esc(n.reflection)+'</p>':'')+formatReplies(n);$('lessonDialog').showModal()}
 $('route').onclick=e=>{const b=e.target.closest('[data-lesson]');if(b)openLesson(Number(b.dataset.lesson),b)};

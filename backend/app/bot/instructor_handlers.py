@@ -19,6 +19,8 @@ from app.models.models import (
     SupportMessage, now_kz,
 )
 from app.services.phone_utils import normalize_phone
+from app.services.referral_wallet import add_tickets
+from app.progress_common import lesson_token, SITE
 
 logger = logging.getLogger(__name__)
 
@@ -170,12 +172,12 @@ async def _apply_referral_bonus(db, booking: Booking) -> Optional[Client]:
     if paid_bookings_count:
         return None
 
-    client.referral_discount_available = False
     referrer = await db.get(Client, client.referred_by_client_id)
     if not referrer:
         return None
 
-    referrer.referral_discount_available = True
+    # Другу начисляется один талон за первое оплаченное занятие приглашённого.
+    await add_tickets(db, referrer.id, 1)
     ref_rec = (await db.execute(
         select(ReferralRecord).where(
             ReferralRecord.referrer_client_id == referrer.id,
@@ -387,11 +389,19 @@ async def _show_bookings(message, instructor, date_from: date, date_to: date, ti
             kb = InlineKeyboardMarkup(inline_keyboard=[])
             if b.status in ("planned", "confirmed"):
                 kb = _attendance_keyboard(b.id)
+                kb.inline_keyboard.append([InlineKeyboardButton(
+                    text="📋 Карточка ученика",
+                    url=f"{SITE}/lesson.html?token={lesson_token(b.id)}",
+                )])
             elif b.status == "in_progress":
                 btn_text = "✅ Занятие окончено" if (package_paid or cert_paid) else "💰 Занятие окончено (оплата получена)"
                 kb.inline_keyboard.append([
                     InlineKeyboardButton(text=btn_text, callback_data=f"inst_done:{b.id}")
                 ])
+                kb.inline_keyboard.append([InlineKeyboardButton(
+                    text="📊 Оценить занятие",
+                    url=f"{SITE}/lesson.html?token={lesson_token(b.id)}",
+                )])
 
             # Первой записи дня — добавляем заголовок
             card = _booking_card_text(b)
@@ -635,12 +645,16 @@ async def _confirm_client_arrived(callback: types.CallbackQuery) -> None:
 
     await callback.message.edit_text(
         f"{callback.message.text}\n\n✅ Клиент отмечен как пришедший",
-        reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
-            InlineKeyboardButton(
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(
                 text="✅ Занятие окончено" if (booking.package_id or booking.certificate_id) else "💰 Занятие окончено (оплата получена)",
                 callback_data=f"inst_done:{booking.id}",
-            )
-        ]]),
+            )],
+            [InlineKeyboardButton(
+                text="📊 Оценить занятие",
+                url=f"{SITE}/lesson.html?token={lesson_token(booking.id)}",
+            )],
+        ]),
     )
     await callback.answer("Отметка сохранена")
 

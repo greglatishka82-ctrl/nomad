@@ -23,6 +23,7 @@ from app.services.client_lifecycle import (
     reactivate_deleted_client,
 )
 from app.services.phone_utils import normalize_phone
+from app.services.referral_wallet import add_tickets, has_completed_lesson
 
 router = APIRouter(prefix="/api/mobile/auth", tags=["mobile-auth"])
 
@@ -150,6 +151,12 @@ async def register(body: RegisterRequest, db: AsyncSession = Depends(get_db)):
         referrer = ref_result.scalar_one_or_none()
         if not referrer:
             raise HTTPException(status_code=400, detail="Реферальный код не найден")
+        # Ссылка работает только у того, кто сам уже прошёл хотя бы одно занятие.
+        if not await has_completed_lesson(db, referrer.id):
+            raise HTTPException(
+                status_code=400,
+                detail="Этот код пока не действует: друг, который его дал, ещё не прошёл первое занятие.",
+            )
         referred_by_client_id = referrer.id
         referral_discount_available = True
 
@@ -193,6 +200,7 @@ async def register(body: RegisterRequest, db: AsyncSession = Depends(get_db)):
         await db.flush()
         if referred_by_client_id:
             db.add(ReferralRecord(referrer_client_id=referred_by_client_id, referred_client_id=user.id))
+            await add_tickets(db, user.id, 1)
         ref_note = " по реферальному коду" if referred_by_client_id else ""
         db.add(Event(
             event_type="client_registered",

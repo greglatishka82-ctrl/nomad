@@ -44,10 +44,10 @@
     }
   }
   box.addEventListener('change', function (e) { if (e.target && e.target.id === 'cabinet-period') { days = Number(e.target.value); load(); } });
-  document.querySelectorAll('[data-page="analytics"]').forEach(function (el) {
+  document.querySelectorAll('[data-page="traffic"]').forEach(function (el) {
     el.addEventListener('click', function () { setTimeout(load, 200); });
   });
   var loginForm = document.getElementById('login-form');
   if (loginForm) loginForm.addEventListener('submit', function () { setTimeout(load, 1200); });
-  if (document.getElementById('page-analytics') && !document.getElementById('page-analytics').classList.contains('hidden')) load();
+  if (document.getElementById('page-traffic') && !document.getElementById('page-traffic').classList.contains('hidden')) load();
 })();
