@@ -45,6 +45,32 @@ class Settings:
     GROQ_BASE_URL: str = _env("GROQ_BASE_URL", "https://api.groq.com/openai/v1")
     GROQ_MODEL: str = _env("GROQ_MODEL", "openai/gpt-oss-20b")
 
+    # ИИ-помощник сайта: Google Gemini (AI Studio), OpenAI-совместимый доступ.
+    CHAT_GEMINI_API_KEY: str = _env("CHAT_GEMINI_API_KEY")
+    CHAT_GEMINI_BASE_URL: str = _env(
+        "CHAT_GEMINI_BASE_URL",
+        "https://generativelanguage.googleapis.com/v1beta/openai",
+    )
+    CHAT_GEMINI_MODEL: str = _env("CHAT_GEMINI_MODEL", "gemini-3.1-flash-lite")
+
+    # AI-помощник сайта: провайдер NVIDIA и цепочка моделей.
+    # Модели пробуются по очереди: если модель не ответила, не уложилась в
+    # время или её ответ не проходит проверку — берётся следующая.
+    NVIDIA_API_KEY: str = _env("NVIDIA_API_KEY")
+    NVIDIA_BASE_URL: str = _env("NVIDIA_BASE_URL", "https://integrate.api.nvidia.com/v1")
+    NVIDIA_MODEL_CHAIN: str = _env(
+        "NVIDIA_MODEL_CHAIN",
+        "minimaxai/minimax-m3.1-flash,z-ai/glm-5.3-flash,mistralai/mistral-large-4-1t-a52b",
+    )
+    NVIDIA_TIMEOUT_SECONDS: float = float(_env("NVIDIA_TIMEOUT_SECONDS", "45") or 45)
+    NVIDIA_MAX_TOKENS: int = int(_env("NVIDIA_MAX_TOKENS", "700") or 700)
+
+    # Режим чата: "site" — отвечает по страницам сайта, "faq" — старая схема
+    # (Groq и 15 вопросов из базы). Резервом остаётся старая схема.
+    CHAT_MODE: str = _env("CHAT_MODE", "site")
+    # Папка с текстами сайта внутри контейнера.
+    SITE_CONTENT_PATH: str = _env("SITE_CONTENT_PATH", "/app/site")
+
     # Бренд
     BRAND_NAME = "GREENTIME"
     BRAND_TAGLINE = "Решил - действуй"

@@ -1653,6 +1653,7 @@ async def list_archived_bookings(request: Request, db: AsyncSession = Depends(ge
 
 class ManualBookingCreate(BaseModel):
     own_client: bool = False
+    referral_code: Optional[str] = None
     client_name: Optional[str] = None
     client_phone: Optional[str] = None
     # A concrete ID is an explicit caller choice.  Gender is only a
@@ -2202,6 +2203,54 @@ async def create_manual_booking(
         db.add(client)
         await db.flush()
 
+    # Реферальный код из формы записи: привязываем пригласившего и выдаём
+    # талон на 1000 ₸. Скидка применяется к этой же записи ниже.
+    referral_code_input = (body.referral_code or "").strip().upper()
+    if referral_code_input:
+        from app.models.models import ReferralRecord
+        referrer = (await db.execute(
+            select(Client).where(
+                Client.referral_code == referral_code_input,
+                Client.is_deleted == False,
+            )
+        )).scalar_one_or_none()
+        if not referrer:
+            raise HTTPException(status_code=400, detail="Реферальный код не найден")
+        if referrer.id == client.id:
+            raise HTTPException(status_code=400, detail="Нельзя указать код самого клиента")
+        if client.referred_by_client_id and client.referred_by_client_id != referrer.id:
+            raise HTTPException(status_code=400, detail="У клиента уже есть другой пригласивший")
+        if not client.referred_by_client_id:
+            referrer_has_lesson = bool((await db.execute(
+                select(func.count()).select_from(Booking).where(
+                    Booking.client_id == referrer.id,
+                    Booking.status == "completed",
+                )
+            )).scalar() or 0)
+            if not referrer_has_lesson:
+                raise HTTPException(
+                    status_code=400,
+                    detail="У пригласившего нет завершённого занятия — код не действует",
+                )
+            client.referred_by_client_id = referrer.id
+            referral_exists = await db.scalar(select(func.count()).select_from(ReferralRecord).where(
+                ReferralRecord.referrer_client_id == referrer.id,
+                ReferralRecord.referred_client_id == client.id,
+            ))
+            if not referral_exists:
+                db.add(ReferralRecord(referrer_client_id=referrer.id, referred_client_id=client.id))
+            await db.execute(text("""
+                INSERT INTO referral_wallet(client_id, tickets, updated_at)
+                VALUES (:cid, 1, :now)
+                ON CONFLICT (client_id) DO UPDATE SET
+                    tickets = referral_wallet.tickets + 1,
+                    updated_at = EXCLUDED.updated_at
+            """), {"cid": client.id, "now": datetime.utcnow()})
+            await db.execute(
+                text("UPDATE clients SET referral_discount_available = true WHERE id = :cid"),
+                {"cid": client.id},
+            )
+
     # Администратор не ограничен правилом «не более 2 записей в день»: оно
     # защищает слоты только от самостоятельной записи клиента через
     # Telegram-бота и мобильное приложение (backend/app/bot/handlers.py и
@@ -2265,6 +2314,20 @@ async def create_manual_booking(
         if referral_eligible and not existing_referral_booking:
             referral_discount_amount = min(1000, price)
             final_price -= referral_discount_amount
+
+        # Талон расходуется на это занятие: иначе та же скидка сработает
+        # повторно при записи через приложение или бота.
+        if referral_discount_amount:
+            spent = (await db.execute(text("""
+                UPDATE referral_wallet SET tickets = tickets - 1, updated_at = :now
+                WHERE client_id = :cid AND tickets > 0
+            """), {"cid": client.id, "now": datetime.utcnow()})).rowcount
+            if spent:
+                await db.execute(text("""
+                    UPDATE clients SET referral_discount_available = (
+                        COALESCE((SELECT tickets FROM referral_wallet WHERE client_id = :cid), 0) > 0)
+                    WHERE id = :cid
+                """), {"cid": client.id})
 
     booking = Booking(
         client_id=client.id,
@@ -7248,6 +7311,20 @@ async def create_client(request: Request, body: ClientCreate, db: AsyncSession =
             ))
             if not referral_exists:
                 db.add(ReferralRecord(referrer_client_id=referred_by_client_id, referred_client_id=client.id))
+                # Реферальная скидка — это талон на 1000 ₸ в кошельке клиента.
+                # Без него флаг referral_discount_available сбрасывается и
+                # скидка не применяется при записи.
+                await db.execute(text("""
+                    INSERT INTO referral_wallet(client_id, tickets, updated_at)
+                    VALUES (:cid, 1, :now)
+                    ON CONFLICT (client_id) DO UPDATE SET
+                        tickets = referral_wallet.tickets + 1,
+                        updated_at = EXCLUDED.updated_at
+                """), {"cid": client.id, "now": datetime.utcnow()})
+                await db.execute(
+                    text("UPDATE clients SET referral_discount_available = true WHERE id = :cid"),
+                    {"cid": client.id},
+                )
         await db.commit()
     except IntegrityError:
         await db.rollback()
@@ -7316,10 +7393,13 @@ async def delete_client(request: Request, client_id: int, db: AsyncSession = Dep
     # history. Authentication code rejects deleted clients even though their
     # identity and referral data remain intact.
     client.is_deleted = True
-    # Номер и Telegram освобождаются: после удаления этого человека нет в базе,
-    # и при следующей записи он создаётся как новый клиент.
+    # Номер, Telegram и реферальный код освобождаются: после удаления этого
+    # человека нет в базе, и при следующей записи он создаётся как новый клиент.
+    # Код обязан освобождаться, иначе он занимает уникальный индекс и блокирует
+    # повторную регистрацию с тем же Telegram.
     client.phone = None
     client.telegram_id = None
+    client.referral_code = None
     await db.commit()
     await _audit(db, username, "delete_client", f"Администратор удалил клиента «{name}».")
     return {"ok": True}
@@ -7496,8 +7576,18 @@ async def get_notifications(request: Request, db: AsyncSession = Depends(get_db)
                "client_id": e.client_id, "booking_id": e.booking_id,
                "created_at": str(e.created_at)} for e in events]
     for item in operational:
-        result.append({"type": item.action, "message": item.details or item.action,
-                       "source": "instructor" if item.admin_username.startswith("Инструктор:") else "system",
+        message = item.details or item.action
+        is_instructor = bool(item.admin_username) and item.admin_username.startswith("Инструктор:")
+        if is_instructor:
+            # В ленте должно быть видно, какой именно инструктор это сделал.
+            instructor_name = item.admin_username.split(":", 1)[1].strip()
+            if instructor_name:
+                if message.startswith("Инструктор "):
+                    message = instructor_name + " " + message[len("Инструктор "):]
+                else:
+                    message = instructor_name + ": " + message
+        result.append({"type": item.action, "message": message,
+                       "source": "instructor" if is_instructor else "system",
                        "client_id": None, "booking_id": None, "created_at": str(item.created_at)})
     result.sort(key=lambda row: row["created_at"], reverse=True)
     return result
@@ -8376,12 +8466,6 @@ async def update_instructor_days_off_with_priority(
 
 # ==================== ПАКЕТЫ CRUD (Задача 17) ====================
 
-PACKAGE_OFFERS = {
-    (6, 55000),
-    (10, 90000),
-}
-
-
 class PackageCreate(BaseModel):
     name: str = "Пакет 6 занятий"
     sessions_count: int = 6
@@ -8454,13 +8538,12 @@ async def create_package(request: Request, body: PackageCreate, db: AsyncSession
         existing = (await db.execute(select(Package).where(Package.offline_operation_id == operation_id))).scalar_one_or_none()
         if existing:
             return {"ok": True, "id": existing.id, "code": existing.code}
-    # Keep the approved offers server-side so a stale/offline admin page cannot
-    # issue a package with an arbitrary session count or price.
-    if (body.sessions_count, body.price) not in PACKAGE_OFFERS:
-        raise HTTPException(
-            status_code=400,
-            detail="Доступны только пакеты: 6 занятий за 55 000 ₸ или 10 занятий за 90 000 ₸",
-        )
+    # Администратор выпускает пакет с любым количеством занятий и суммой.
+    # Проверяем только, что значения положительные.
+    if body.sessions_count < 1:
+        raise HTTPException(status_code=400, detail="Количество занятий должно быть больше 0")
+    if body.price < 1:
+        raise HTTPException(status_code=400, detail="Сумма должна быть больше 0")
     package_code = f"PKG-{secrets.token_hex(3).upper()}"
     while (await db.execute(select(Package.id).where(Package.code == package_code))).scalar_one_or_none():
         package_code = f"PKG-{secrets.token_hex(3).upper()}"
@@ -8876,10 +8959,16 @@ async def offline_sync(
                 if not booking:
                     results.append({"id": op_id, "status": "error", "detail": "Запись уже отсутствует на сервере"})
                     continue
+                # Закрытую запись офлайн-очередь не переписывает: неявку и
+                # завершённое занятие может изменить только админ вручную.
+                if booking.status in ("no_show", "completed") and new_status != booking.status:
+                    results.append({"id": op_id, "status": "error", "detail": "Запись уже закрыта (неявка или завершена) — изменение из офлайн-очереди отклонено"})
+                    continue
                 # An offline cancellation must behave exactly like the online
                 # button: the package lesson returns to the client.
                 if new_status == "cancelled":
                     await _restore_booking_package_if_needed(db, booking)
+                    await _audit(db, "Офлайн-очередь", "booking_cancelled", f"Запись #{booking_id} отменена из офлайн-очереди администратора")
                 booking.status = new_status
                 booking.completed_at = now_kz() if new_status == "completed" else None
                 booking.archived_at = None
@@ -8896,7 +8985,11 @@ async def offline_sync(
                 if not booking:
                     results.append({"id": op_id, "status": "ok", "already_absent": True})
                     continue
+                if booking.status in ("no_show", "completed"):
+                    results.append({"id": op_id, "status": "error", "detail": "Запись уже закрыта (неявка или завершена) — удаление из офлайн-очереди отклонено"})
+                    continue
                 await _restore_booking_package_if_needed(db, booking)
+                await _audit(db, "Офлайн-очередь", "booking_cancelled", f"Запись #{booking_id} отменена из офлайн-очереди администратора")
                 booking.status = "cancelled"
                 await db.commit()
                 results.append({"id": op_id, "status": "ok"})

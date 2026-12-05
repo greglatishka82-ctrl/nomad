@@ -612,6 +612,11 @@ async def cmd_start(message: Message, state: FSMContext):
 @router.message(F.text == "📝 Записаться")
 async def btn_book(message: Message, state: FSMContext):
     await _release_slot_hold(message.from_user.id)
+    # Код пригласившего приходит в /start и хранится в состоянии. Обычный
+    # state.clear() стирал его до регистрации, поэтому реферальная скидка
+    # не начислялась. Сохраняем код и возвращаем после очистки.
+    previous = await state.get_data()
+    referral_code = previous.get("referral_code")
     await state.clear()
 
     # Услуга одна — практическое вождение, поэтому запись начинается сразу
@@ -621,6 +626,8 @@ async def btn_book(message: Message, state: FSMContext):
         location=settings.LOCATION_MAIN,
         price=settings.PRICE_TRAINING_NEW,
     )
+    if referral_code:
+        await state.update_data(referral_code=referral_code)
 
     client = await _get_client_by_telegram(str(message.from_user.id))
     if client:
@@ -2460,9 +2467,21 @@ async def confirm_no(callback: CallbackQuery):
     )
 
 
+# ЖЁСТКИЙ ЗАПРЕТ ПО ЗАПРОСАМ ОЦЕНКИ.
+# 1. Записи до 01.12.2026 не трогаем никогда.
+# 2. Запрос уходит один раз — в момент, когда занятию исполнился час.
+#    Если этот момент прошёл больше чем на RATING_REQUEST_MAX_LAG, отправка
+#    запрещена навсегда: повторных запросов нет.
+RATING_REQUEST_START_DATE = date(2026, 12, 1)
+RATING_REQUEST_DELAY = timedelta(hours=1)
+RATING_REQUEST_MAX_LAG = timedelta(minutes=2)
+
+
 async def send_rating_requests(bot: Bot):
     async with async_session() as db:
-        rating_due_at = datetime.now(TIMEZONE).replace(tzinfo=None) - timedelta(hours=1)
+        now = datetime.now(TIMEZONE).replace(tzinfo=None)
+        rating_due_at = now - RATING_REQUEST_DELAY
+        rating_expired_at = rating_due_at - RATING_REQUEST_MAX_LAG
 
         # The completion transition is the source of truth: it is written by
         # the instructor action or by the automatic lesson transition. A past
@@ -2473,6 +2492,8 @@ async def send_rating_requests(bot: Bot):
                     Booking.status == "completed",
                     Booking.completed_at.is_not(None),
                     Booking.completed_at <= rating_due_at,
+                    Booking.completed_at > rating_expired_at,
+                    Booking.booking_date >= RATING_REQUEST_START_DATE,
                     Booking.rating_sent == False,
                 )
             )

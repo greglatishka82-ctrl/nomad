@@ -271,7 +271,7 @@ async def chat_completion(user_message: str, history: Optional[list] = None) -> 
 
     if not settings.GROQ_API_KEY:
         logger.error("GROQ_API_KEY is not configured")
-        return "Извините, AI-помощник временно недоступен. Позвоните нам: +7 702 718 2233"
+        return f"Извините, AI-помощник временно недоступен. Позвоните нам: {settings.PHONE}"
 
     logger.info("Waiting for the AI queue")
     async with _ai_queue:
@@ -281,4 +281,4 @@ async def chat_completion(user_message: str, history: Optional[list] = None) -> 
         logger.info("Groq request success")
         return result
     logger.error("Groq request failed")
-    return "Извините, AI-помощник временно недоступен. Попробуйте позже или позвоните +7 702 718 2233"
+    return f"Извините, AI-помощник временно недоступен. Попробуйте позже или позвоните {settings.PHONE}"

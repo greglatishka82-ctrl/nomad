@@ -3,6 +3,7 @@
 Запускается из backend/app/main.py через lifespan.
 """
 import logging
+import os
 from datetime import date, datetime, timedelta
 from typing import Optional
 
@@ -15,8 +16,8 @@ from sqlalchemy.orm import selectinload
 from app.config import settings
 from app.database import async_session
 from app.models.models import (
-    AuditLog, Booking, BookingStatus, Client, Instructor, ServiceType,
-    SupportMessage, now_kz,
+    AuditLog, Booking, BookingStatus, Client, ClientPackage, Instructor,
+    ServiceType, SupportMessage, now_kz,
 )
 from app.services.phone_utils import normalize_phone
 from app.services.referral_wallet import add_tickets
@@ -35,13 +36,21 @@ _ARRIVAL_CHECK_ACTION = "system_arrival_check_sent"
 _EARLY_ARRIVAL_WINDOW = timedelta(minutes=20)
 _EARLY_COMPLETION_WINDOW = timedelta(minutes=20)
 
+# Тестовый инструкторский бот: новый интерфейс и доступ только одному инструктору.
+_UI2 = os.getenv("INSTRUCTOR_UI_V2", "").lower() in {"1", "true", "yes"}
+_TEST_MODE = os.getenv("INSTRUCTOR_TEST_MODE", "").lower() in {"1", "true", "yes"}
+_TEST_INSTRUCTOR_ID = int(os.getenv("INSTRUCTOR_TEST_INSTRUCTOR_ID", "0") or 0)
+_TEST_PHONE = os.getenv("INSTRUCTOR_TEST_PHONE", "")
+_TEST_ALLOWED_TG: set[str] = set()
+
 INSTRUCTOR_KEYBOARD = ReplyKeyboardMarkup(
     keyboard=[
         [
             KeyboardButton(text="📅 Сегодня"),
             KeyboardButton(text="📆 Завтра"),
             KeyboardButton(text="🗓️ Вся неделя"),
-        ]
+        ],
+        [KeyboardButton(text="На площадке"), KeyboardButton(text="Ушел с площадки")],
     ],
     resize_keyboard=True,
 )
@@ -65,21 +74,41 @@ async def _log_instructor_action(instructor: Instructor, action: str, details: s
         await db.commit()
 
 
-async def _get_instructor(message) -> Optional[Instructor]:
-    """Инструктор, уже подтвердивший вход в этом боте.
+def _phone_tail(value: str) -> str:
+    return "".join(filter(str.isdigit, value or ""))[-10:]
 
-    Ищем только по telegram_id: подтвердить номер можно единственным способом —
-    кнопкой «Поделиться номером» в handle_contact. Привязка по username
-    отключена, иначе вход проходил бы без проверки телефона.
-    """
-    if not message.from_user or not message.from_user.id:
+
+async def _get_instructor_by_id(instructor_id: int) -> Optional[Instructor]:
+    async with async_session() as db:
+        return await db.get(Instructor, instructor_id)
+
+
+async def _get_instructor_for_user(user) -> Optional[Instructor]:
+    if not user or not user.id:
         return None
-
+    if _TEST_MODE:
+        if str(user.id) in _TEST_ALLOWED_TG:
+            return await _get_instructor_by_id(_TEST_INSTRUCTOR_ID)
+        # Уже привязанный к этому инструктору Telegram пускаем без повторного
+        # подтверждения номера.
+        async with async_session() as db:
+            bound = (await db.execute(
+                select(Instructor).where(Instructor.telegram_id == str(user.id))
+            )).scalar_one_or_none()
+        if bound and bound.id == _TEST_INSTRUCTOR_ID:
+            _TEST_ALLOWED_TG.add(str(user.id))
+            return bound
+        return None
     async with async_session() as db:
         result = await db.execute(
-            select(Instructor).where(Instructor.telegram_id == str(message.from_user.id))
+            select(Instructor).where(Instructor.telegram_id == str(user.id))
         )
         return result.scalar_one_or_none()
+
+
+async def _get_instructor(message) -> Optional[Instructor]:
+    """Инструктор, уже подтвердивший вход в этом боте."""
+    return await _get_instructor_for_user(message.from_user)
 
 
 async def _get_instructor_by_phone(phone: str) -> Optional[Instructor]:
@@ -249,14 +278,32 @@ async def run_automatic_lesson_transitions() -> None:
                     ).limit(1)
                 )).scalar_one_or_none()
                 if instructor and instructor.telegram_id and prompt_sent is None:
-                    try:
-                        await instructor_bot.send_message(
-                            int(instructor.telegram_id),
+                    if _UI2:
+                        prompt_text = (
                             f"⏰ Клиент {client_name} не отметил приход через 20 минут после начала.\n\n"
                             f"Запись: {_booking_slot(booking)}\n"
                             f"📍 {booking.location}\n\n"
-                            "Клиент пришёл?",
-                            reply_markup=_attendance_keyboard(booking.id),
+                            "Откройте карточку и отметьте статус."
+                        )
+                        prompt_kb = InlineKeyboardMarkup(inline_keyboard=[[
+                            InlineKeyboardButton(
+                                text="📋 Открыть карточку",
+                                callback_data=f"i2_card:{booking.id}",
+                            )
+                        ]])
+                    else:
+                        prompt_text = (
+                            f"⏰ Клиент {client_name} не отметил приход через 20 минут после начала.\n\n"
+                            f"Запись: {_booking_slot(booking)}\n"
+                            f"📍 {booking.location}\n\n"
+                            "Клиент пришёл?"
+                        )
+                        prompt_kb = _attendance_keyboard(booking.id)
+                    try:
+                        await instructor_bot.send_message(
+                            int(instructor.telegram_id),
+                            prompt_text,
+                            reply_markup=prompt_kb,
                         )
                     except Exception as exc:
                         logger.warning("Could not send arrival check for booking %s: %s", booking.id, exc)
@@ -360,6 +407,8 @@ def _day_header(target_date: date) -> str:
 
 
 async def _show_bookings(message, instructor, date_from: date, date_to: date, title: str):
+    if _UI2:
+        return await _show_bookings_v2(message, instructor, date_from, date_to, title)
     bookings = await _get_bookings(instructor.id, date_from, date_to)
     if not bookings:
         # Если один день — красивый заголовок, иначе переданный title
@@ -395,13 +444,13 @@ async def _show_bookings(message, instructor, date_from: date, date_to: date, ti
                 )])
             elif b.status == "in_progress":
                 btn_text = "✅ Занятие окончено" if (package_paid or cert_paid) else "💰 Занятие окончено (оплата получена)"
-                kb.inline_keyboard.append([
-                    InlineKeyboardButton(text=btn_text, callback_data=f"inst_done:{b.id}")
-                ])
                 kb.inline_keyboard.append([InlineKeyboardButton(
                     text="📊 Оценить занятие",
                     url=f"{SITE}/lesson.html?token={lesson_token(b.id)}",
                 )])
+                kb.inline_keyboard.append([
+                    InlineKeyboardButton(text=btn_text, callback_data=f"inst_done:{b.id}")
+                ])
 
             # Первой записи дня — добавляем заголовок
             card = _booking_card_text(b)
@@ -438,8 +487,12 @@ async def start(message: types.Message):
         return
     today = now_kz().date()
     await _log_instructor_action(instructor, "instructor_bot_opened", "Инструктор открыл бот")
+    status = "Ушел с площадки" if (
+        not instructor.accepts_new_bookings
+        and instructor.booking_unavailable_date == now_kz().date()
+    ) else "На площадке"
     await message.answer(
-        f"👋 Здравствуйте, {instructor.name}!\nВыберите период:",
+        f"👋 Здравствуйте, {instructor.name}!\nТекущий статус: {status}.\nВыберите период:",
         reply_markup=INSTRUCTOR_KEYBOARD,
     )
     await _show_bookings(message, instructor, today, today, _day_header(today))
@@ -450,6 +503,26 @@ async def handle_contact(message: types.Message):
     contact = message.contact
     if contact.user_id != message.from_user.id:
         await message.answer("Пожалуйста, поделитесь своим номером телефона.", reply_markup=SHARE_PHONE_KEYBOARD)
+        return
+
+    if _TEST_MODE:
+        if _phone_tail(contact.phone_number) != _phone_tail(_TEST_PHONE):
+            await message.answer(
+                "Это тестовый бот. Доступ есть только у одного инструктора.",
+                reply_markup=types.ReplyKeyboardRemove(),
+            )
+            return
+        _TEST_ALLOWED_TG.add(str(message.from_user.id))
+        instructor = await _get_instructor_by_id(_TEST_INSTRUCTOR_ID)
+        if not instructor:
+            await message.answer("Инструктор для теста не найден.")
+            return
+        today = now_kz().date()
+        await message.answer(
+            f"✅ Тестовый доступ. Здравствуйте, {instructor.name}!",
+            reply_markup=INSTRUCTOR_KEYBOARD,
+        )
+        await _show_bookings(message, instructor, today, today, _day_header(today))
         return
 
     instructor = await _get_instructor_by_phone(contact.phone_number)
@@ -470,8 +543,12 @@ async def handle_contact(message: types.Message):
                 inst.telegram_username = message.from_user.username
             await db.commit()
 
+    status = "Ушел с площадки" if (
+        not instructor.accepts_new_bookings
+        and instructor.booking_unavailable_date == now_kz().date()
+    ) else "На площадке"
     await message.answer(
-        f"✅ Номер подтверждён. Добро пожаловать, {instructor.name}!\nВыберите период:",
+        f"✅ Номер подтверждён. Добро пожаловать, {instructor.name}!\nТекущий статус: {status}.\nВыберите период:",
         reply_markup=INSTRUCTOR_KEYBOARD,
     )
     today = now_kz().date()
@@ -510,12 +587,47 @@ async def week_bookings(message: types.Message):
     await _show_bookings(message, instructor, today, week_end, f"🗓️ Записи на 7 дней ({today.strftime('%d.%m')}–{week_end.strftime('%d.%m')})")
 
 
+async def _set_bookings_availability(message: types.Message, accepting: bool):
+    instructor = await _get_instructor(message)
+    if not instructor:
+        return
+
+    async with async_session() as db:
+        result = await db.execute(
+            select(Instructor).where(Instructor.id == instructor.id).with_for_update()
+        )
+        current = result.scalar_one_or_none()
+        if not current:
+            return
+        current.accepts_new_bookings = accepting
+        current.booking_unavailable_date = None if accepting else now_kz().date()
+        await db.commit()
+
+    label = "На площадке" if accepting else "Ушел с площадки"
+    await _log_instructor_action(
+        instructor,
+        "instructor_booking_availability_changed",
+        f"Статус новых записей: {label}",
+    )
+    await message.answer(f"✅ Статус обновлён: {label}.", reply_markup=INSTRUCTOR_KEYBOARD)
+
+
+@router.message(F.text == "На площадке")
+async def instructor_accepting_bookings(message: types.Message):
+    await _set_bookings_availability(message, True)
+
+
+@router.message(F.text == "Ушел с площадки")
+async def instructor_not_accepting_bookings(message: types.Message):
+    await _set_bookings_availability(message, False)
+
+
 @router.message(F.text)
 async def instructor_support_message(message: types.Message):
     instructor = await _get_instructor(message)
     if not instructor:
         return
-    if message.text in {"📅 Сегодня", "📆 Завтра", "🗓️ Вся неделя"}:
+    if message.text in {"📅 Сегодня", "📆 Завтра", "🗓️ Вся неделя", "На площадке", "Ушел с площадки"}:
         return
     if len(message.text) > 2000:
         await message.answer("Сообщение слишком длинное. Максимум 2000 символов.")
@@ -562,7 +674,11 @@ async def _load_instructor_booking(db, callback: types.CallbackQuery, booking_id
         await callback.answer("Запись не найдена", show_alert=True)
         return None, None
     instructor = await db.get(Instructor, booking.instructor_id)
-    if not instructor or instructor.telegram_id != str(callback.from_user.id):
+    allowed = instructor is not None and (
+        (_TEST_MODE and instructor.id == _TEST_INSTRUCTOR_ID)
+        or (not _TEST_MODE and instructor.telegram_id == str(callback.from_user.id))
+    )
+    if not allowed:
         await callback.answer("Эта карточка принадлежит другому инструктору", show_alert=True)
         return None, None
     return booking, instructor
@@ -582,7 +698,7 @@ async def _ask_attendance_confirmation(callback: types.CallbackQuery, arrived: b
             return
         starts_at = _scheduled_start(booking)
         allowed_at = starts_at - _EARLY_ARRIVAL_WINDOW if arrived else starts_at
-        if now_kz() < allowed_at:
+        if not _TEST_MODE and now_kz() < allowed_at:
             action_name = "приход" if arrived else "неявку"
             await callback.answer(
                 f"Отметить {action_name} можно не раньше {allowed_at.strftime('%d.%m.%Y %H:%M')}",
@@ -621,7 +737,7 @@ async def _confirm_client_arrived(callback: types.CallbackQuery) -> None:
             await callback.answer("Занятие уже завершено", show_alert=True)
             return
         allowed_at = _scheduled_start(booking) - _EARLY_ARRIVAL_WINDOW
-        if now_kz() < allowed_at:
+        if not _TEST_MODE and now_kz() < allowed_at:
             await callback.answer(
                 f"Отметить приход можно не раньше {allowed_at.strftime('%d.%m.%Y %H:%M')}",
                 show_alert=True,
@@ -647,12 +763,12 @@ async def _confirm_client_arrived(callback: types.CallbackQuery) -> None:
         f"{callback.message.text}\n\n✅ Клиент отмечен как пришедший",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(
-                text="✅ Занятие окончено" if (booking.package_id or booking.certificate_id) else "💰 Занятие окончено (оплата получена)",
-                callback_data=f"inst_done:{booking.id}",
-            )],
-            [InlineKeyboardButton(
                 text="📊 Оценить занятие",
                 url=f"{SITE}/lesson.html?token={lesson_token(booking.id)}",
+            )],
+            [InlineKeyboardButton(
+                text="✅ Занятие окончено" if (booking.package_id or booking.certificate_id) else "💰 Занятие окончено (оплата получена)",
+                callback_data=f"inst_done:{booking.id}",
             )],
         ]),
     )
@@ -677,7 +793,7 @@ async def _confirm_client_no_show(callback: types.CallbackQuery) -> None:
             await callback.answer("По этой записи уже принято решение", show_alert=True)
             return
         starts_at = _scheduled_start(booking)
-        if now_kz() < starts_at:
+        if not _TEST_MODE and now_kz() < starts_at:
             await callback.answer(
                 f"Отметить неявку можно не раньше {starts_at.strftime('%d.%m.%Y %H:%M')}",
                 show_alert=True,
@@ -741,7 +857,11 @@ async def lesson_done(callback: types.CallbackQuery):
             await callback.answer("Запись не найдена", show_alert=True)
             return
         instructor = await db.get(Instructor, booking.instructor_id)
-        if not instructor or instructor.telegram_id != str(callback.from_user.id):
+        allowed = instructor is not None and (
+            (_TEST_MODE and instructor.id == _TEST_INSTRUCTOR_ID)
+            or (not _TEST_MODE and instructor.telegram_id == str(callback.from_user.id))
+        )
+        if not allowed:
             await callback.answer("Эта карточка принадлежит другому инструктору", show_alert=True)
             return
         if booking.status in ("cancelled", "cancellation_pending", "reschedule_pending"):
@@ -755,7 +875,7 @@ async def lesson_done(callback: types.CallbackQuery):
             return
         ends_at = _scheduled_end(booking)
         completion_allowed_at = ends_at - _EARLY_COMPLETION_WINDOW
-        if now_kz() < completion_allowed_at:
+        if not _TEST_MODE and now_kz() < completion_allowed_at:
             await callback.answer(
                 f"Завершить занятие можно не раньше {completion_allowed_at.strftime('%d.%m.%Y %H:%M')}",
                 show_alert=True,
@@ -790,3 +910,341 @@ async def lesson_done(callback: types.CallbackQuery):
         await callback.answer("Занятие завершено!")
     else:
         await callback.answer("Уже завершено системой; оплата не дублировалась", show_alert=True)
+
+
+# ==================== ТЕСТОВЫЙ ИНТЕРФЕЙС: СПИСОК И КАРТОЧКА ====================
+
+_UI2_STATUS_ICON = {
+    "planned": "⏳", "confirmed": "⏳", "in_progress": "🔄",
+    "completed": "🏁", "no_show": "🚫",
+}
+_UI2_STATUS_TEXT = {
+    "planned": "ожидает", "confirmed": "ожидает", "in_progress": "идёт",
+    "completed": "завершено", "no_show": "не пришёл",
+}
+
+
+def _ui2_money(value) -> str:
+    try:
+        return f"{int(value):,}".replace(",", " ")
+    except (TypeError, ValueError):
+        return str(value)
+
+
+async def _get_bookings_v2(instructor_id: int, date_from: date, date_to: date):
+    async with async_session() as db:
+        result = await db.execute(
+            select(Booking).options(selectinload(Booking.client)).where(
+                and_(
+                    Booking.instructor_id == instructor_id,
+                    Booking.booking_date >= date_from,
+                    Booking.booking_date <= date_to,
+                    Booking.status.in_([
+                        "planned", "confirmed", "in_progress", "completed", "no_show",
+                    ]),
+                )
+            ).order_by(Booking.booking_date, Booking.start_time)
+        )
+        return list(result.scalars().all())
+
+
+def _ui2_list_text(bookings, date_from: date, date_to: date) -> str:
+    days = sorted({b.booking_date for b in bookings})
+    if len(days) == 1:
+        return _day_header(days[0]) + f"\n\nЗанятий: {len(bookings)}"
+    return (
+        f"📆 Записи на {date_from.strftime('%d.%m')}–{date_to.strftime('%d.%m')}\n"
+        f"Занятий: {len(bookings)}"
+    )
+
+
+def _ui2_list_keyboard(bookings) -> InlineKeyboardMarkup:
+    rows = []
+    multi = len({b.booking_date for b in bookings}) > 1
+    last_day = None
+    for b in bookings:
+        if multi and b.booking_date != last_day:
+            last_day = b.booking_date
+            rows.append([InlineKeyboardButton(
+                text=f"— {b.booking_date.strftime('%d.%m')} —",
+                callback_data="i2_noop",
+            )])
+        name = (b.client.name if b.client else "Клиент").strip()
+        icon = _UI2_STATUS_ICON.get(b.status, "")
+        label = f"{b.start_time.strftime('%H:%M')} · {name} {icon}".strip()
+        rows.append([InlineKeyboardButton(
+            text=label[:64],
+            callback_data=f"i2_card:{b.id}",
+        )])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+async def _show_bookings_v2(message, instructor, date_from: date, date_to: date, title: str):
+    bookings = await _get_bookings_v2(instructor.id, date_from, date_to)
+    if not bookings:
+        await message.answer(
+            f"{_day_header(date_from)}\n\nНет записей.",
+            reply_markup=INSTRUCTOR_KEYBOARD,
+        )
+        return
+    await message.answer(
+        _ui2_list_text(bookings, date_from, date_to),
+        reply_markup=_ui2_list_keyboard(bookings),
+    )
+    await message.answer("Выберите занятие или период:", reply_markup=INSTRUCTOR_KEYBOARD)
+
+
+async def _ui2_card_payload(booking_id: int):
+    async with async_session() as db:
+        result = await db.execute(
+            select(Booking).options(selectinload(Booking.client)).where(Booking.id == booking_id)
+        )
+        booking = result.scalar_one_or_none()
+        if not booking:
+            return None
+        package_left = (await db.execute(
+            select(func.coalesce(func.sum(ClientPackage.remaining_sessions), 0)).where(
+                ClientPackage.client_id == booking.client_id,
+                ClientPackage.is_active == True,
+            )
+        )).scalar() or 0
+    return booking, int(package_left)
+
+
+def _ui2_card_text(booking, package_left: int) -> str:
+    service = "🚗 Обучение" if booking.service_type == ServiceType.TRAINING else "🏁 Экзамен"
+    trans = "Механика" if booking.transmission == "manual" else "Автомат"
+    icon = _UI2_STATUS_ICON.get(booking.status, "")
+    status = _UI2_STATUS_TEXT.get(booking.status, booking.status)
+    if booking.package_id:
+        pay = "📦 Оплачено пакетом"
+    elif booking.certificate_id:
+        pay = "🎟️ Оплачено сертификатом"
+    else:
+        pay = f"💰 К оплате: {_ui2_money(booking.price or 0)} ₸"
+    lines = [f"👤 {booking.client.name if booking.client else 'Клиент'}"]
+    if booking.client and booking.client.phone:
+        lines.append(f"📞 {booking.client.phone}")
+    lines += [
+        "",
+        f"🕘 {booking.start_time.strftime('%H:%M')}–{booking.end_time.strftime('%H:%M')} · "
+        f"{booking.booking_date.strftime('%d.%m.%Y')}",
+        f"{service} · {trans}",
+        f"📍 {booking.location}",
+        f"{icon} Статус: {status}",
+        "",
+        pay,
+        f"📦 Пакет: {package_left} занятий",
+    ]
+    return "\n".join(lines)
+
+
+def _ui2_card_keyboard(booking) -> InlineKeyboardMarkup:
+    rows = []
+    if booking.status in ("planned", "confirmed"):
+        rows.append([
+            InlineKeyboardButton(text="✅ Пришёл", callback_data=f"i2_arr:{booking.id}"),
+            InlineKeyboardButton(text="❌ Не пришёл", callback_data=f"i2_ns:{booking.id}"),
+        ])
+    elif booking.status == "in_progress":
+        rows.append([InlineKeyboardButton(
+            text="📊 Оценить занятие",
+            url=f"{SITE}/lesson.html?token={lesson_token(booking.id)}",
+        )])
+        rows.append([InlineKeyboardButton(
+            text="🏁 Занятие окончено",
+            callback_data=f"i2_done:{booking.id}",
+        )])
+    rows.append([InlineKeyboardButton(
+        text="← К списку",
+        callback_data=f"i2_list:{booking.booking_date.isoformat()}",
+    )])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+async def _ui2_render_card(callback: types.CallbackQuery, booking_id: int) -> None:
+    payload = await _ui2_card_payload(booking_id)
+    if not payload:
+        await callback.answer("Запись не найдена", show_alert=True)
+        return
+    booking, package_left = payload
+    await callback.message.edit_text(
+        _ui2_card_text(booking, package_left),
+        reply_markup=_ui2_card_keyboard(booking),
+    )
+
+
+@router.callback_query(F.data == "i2_noop")
+async def ui2_noop(callback: types.CallbackQuery):
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("i2_card:"))
+async def ui2_card(callback: types.CallbackQuery):
+    if not _UI2:
+        return
+    await callback.answer()
+    await _ui2_render_card(callback, int(callback.data.split(":")[1]))
+
+
+@router.callback_query(F.data.startswith("i2_list:"))
+async def ui2_list(callback: types.CallbackQuery):
+    if not _UI2:
+        return
+    instructor = await _get_instructor_for_user(callback.from_user)
+    if not instructor:
+        await callback.answer("Нет доступа", show_alert=True)
+        return
+    day = date.fromisoformat(callback.data.split(":", 1)[1])
+    bookings = await _get_bookings_v2(instructor.id, day, day)
+    if not bookings:
+        await callback.message.edit_text(
+            f"{_day_header(day)}\n\nНет записей.",
+            reply_markup=None,
+        )
+    else:
+        await callback.message.edit_text(
+            _ui2_list_text(bookings, day, day),
+            reply_markup=_ui2_list_keyboard(bookings),
+        )
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("i2_arr:"))
+async def ui2_arrived(callback: types.CallbackQuery):
+    if not _UI2:
+        return
+    booking_id = int(callback.data.split(":")[1])
+    async with async_session() as db:
+        booking, instructor = await _load_instructor_booking(db, callback, booking_id)
+        if not booking:
+            return
+        if booking.status in ("cancelled", "cancellation_pending", "reschedule_pending", "no_show", "completed"):
+            await callback.answer("По этой записи уже принято решение", show_alert=True)
+            return
+        if booking.status not in ("planned", "confirmed"):
+            await callback.answer("Уже отмечено", show_alert=True)
+            return
+        allowed_at = _scheduled_start(booking) - _EARLY_ARRIVAL_WINDOW
+        if not _TEST_MODE and now_kz() < allowed_at:
+            await callback.answer(
+                f"Отметить приход можно не раньше {allowed_at.strftime('%d.%m.%Y %H:%M')}",
+                show_alert=True,
+            )
+            return
+        booking.status = "in_progress"
+        db.add(AuditLog(
+            admin_username=f"Инструктор: {instructor.name}",
+            action="instructor_client_arrived",
+            details=(
+                f"Инструктор нажал «Клиент пришёл»: клиент "
+                f"{booking.client.name if booking.client else 'Клиент'}, "
+                f"запись #{booking.id}, слот {_booking_slot(booking)}"
+            ),
+            created_at=now_kz(),
+        ))
+        await db.commit()
+    await _ui2_render_card(callback, booking_id)
+    await callback.answer("Клиент отмечен как пришедший")
+
+
+@router.callback_query(F.data.startswith("i2_ns:"))
+async def ui2_no_show(callback: types.CallbackQuery):
+    if not _UI2:
+        return
+    booking_id = int(callback.data.split(":")[1])
+    async with async_session() as db:
+        booking, instructor = await _load_instructor_booking(db, callback, booking_id)
+        if not booking:
+            return
+        if booking.status in ("cancelled", "cancellation_pending", "reschedule_pending"):
+            await callback.answer("Запись отменена или переносится", show_alert=True)
+            return
+        if booking.status not in ("planned", "confirmed"):
+            await callback.answer("По этой записи уже принято решение", show_alert=True)
+            return
+        starts_at = _scheduled_start(booking)
+        if not _TEST_MODE and now_kz() < starts_at:
+            await callback.answer(
+                f"Отметить неявку можно не раньше {starts_at.strftime('%d.%m.%Y %H:%M')}",
+                show_alert=True,
+            )
+            return
+        booking.status = "no_show"
+        db.add(AuditLog(
+            admin_username=f"Инструктор: {instructor.name}",
+            action="instructor_client_no_show",
+            details=(
+                f"Инструктор подтвердил «Клиент не пришёл»: клиент "
+                f"{booking.client.name if booking.client else 'Клиент'}, "
+                f"запись #{booking.id}, слот {_booking_slot(booking)}"
+            ),
+            created_at=now_kz(),
+        ))
+        await db.commit()
+    await _ui2_render_card(callback, booking_id)
+    await callback.answer("Неявка сохранена")
+
+
+@router.callback_query(F.data.startswith("i2_done:"))
+async def ui2_done(callback: types.CallbackQuery):
+    if not _UI2:
+        return
+    booking_id = int(callback.data.split(":")[1])
+    async with async_session() as db:
+        result = await db.execute(
+            select(Booking).options(selectinload(Booking.client))
+            .where(Booking.id == booking_id).with_for_update()
+        )
+        booking = result.scalar_one_or_none()
+        if not booking:
+            await callback.answer("Запись не найдена", show_alert=True)
+            return
+        instructor = await db.get(Instructor, booking.instructor_id)
+        allowed = instructor is not None and (
+            (_TEST_MODE and instructor.id == _TEST_INSTRUCTOR_ID)
+            or (not _TEST_MODE and instructor.telegram_id == str(callback.from_user.id))
+        )
+        if not allowed:
+            await callback.answer("Эта карточка принадлежит другому инструктору", show_alert=True)
+            return
+        if booking.status in ("cancelled", "cancellation_pending", "reschedule_pending"):
+            await callback.answer("Запись отменена или переносится", show_alert=True)
+            return
+        if booking.status == "no_show":
+            await callback.answer("Клиент отмечен как не явившийся", show_alert=True)
+            return
+        if booking.status not in ("in_progress", "completed"):
+            await callback.answer("Сначала отметьте, что клиент пришёл", show_alert=True)
+            return
+        ends_at = _scheduled_end(booking)
+        completion_allowed_at = ends_at - _EARLY_COMPLETION_WINDOW
+        if not _TEST_MODE and now_kz() < completion_allowed_at:
+            await callback.answer(
+                f"Завершить занятие можно не раньше {completion_allowed_at.strftime('%d.%m.%Y %H:%M')}",
+                show_alert=True,
+            )
+            return
+        completed, referrer = await _complete_booking(db, booking)
+        db.add(AuditLog(
+            admin_username=f"Инструктор: {instructor.name}",
+            action="instructor_lesson_completed",
+            details=(
+                f"Инструктор нажал «Занятие окончено»: клиент "
+                f"{booking.client.name if booking.client else 'Клиент'}, "
+                f"запись #{booking.id}, слот {_booking_slot(booking)}, "
+                f"{'оплата зафиксирована' if completed else 'уже завершено'}"
+            ),
+            created_at=now_kz(),
+        ))
+        await db.commit()
+    if completed and referrer and referrer.telegram_id and client_bot:
+        try:
+            await client_bot.send_message(
+                int(referrer.telegram_id),
+                "🎁 Ваш друг завершил первое занятие. Вам доступна скидка 1000 ₸ на следующее занятие.",
+            )
+        except Exception as exc:
+            logger.warning("Could not send referral notification to client %s: %s", referrer.id, exc)
+    await _ui2_render_card(callback, booking_id)
+    await callback.answer("Занятие завершено!" if completed else "Уже завершено системой")

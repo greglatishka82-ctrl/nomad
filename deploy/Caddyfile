@@ -22,9 +22,12 @@ greentime.luxe {
         header Cache-Control "no-store"
         respond "Not found" 404
     }
-    # restore-ratings: handle_path /ocenki-{$RATINGS_KEY}/* {
-    #     reverse_proxy greentime-retro-ratings:8000
-    # }
+    # Страница оценок для инструкторов (временная)
+    @ratings_redirect path /ocenki-Y7GRlDyXTqKU6ajscn501evQAmL4dtikVuxgNFro
+    redir @ratings_redirect /ocenki-Y7GRlDyXTqKU6ajscn501evQAmL4dtikVuxgNFro/ 308
+    handle_path /ocenki-Y7GRlDyXTqKU6ajscn501evQAmL4dtikVuxgNFro/* {
+        reverse_proxy greentime-retro-ratings:8000
+    }
     reverse_proxy /api/wishes greentime-wishes:8000 {
         header_up X-Greentime-Client-IP {remote_host}
     }
@@ -90,4 +93,21 @@ itbrothers.57-129-153-111.sslip.io, admin.itbrothers.57-129-153-111.sslip.io {
     }
     encode zstd gzip
     reverse_proxy itbrothers-app:8000
+}
+
+# Отдельная техническая страница постов для приложения (свой адрес, свои пароли).
+feed.57-129-153-111.sslip.io {
+    encode zstd gzip
+    header {
+        X-Robots-Tag "noindex, nofollow, noarchive"
+        X-Content-Type-Options "nosniff"
+        Referrer-Policy "strict-origin-when-cross-origin"
+    }
+    @media path /feed-media/* /api/feed /api/feed/*
+    handle @media {
+        reverse_proxy greentime-app-feed:8000
+    }
+    handle {
+        reverse_proxy greentime-app-feed:8000
+    }
 }

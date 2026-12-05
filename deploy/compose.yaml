@@ -23,6 +23,18 @@ services:
     volumes:
       - site_static:/app/app/static
       - /opt/nomad/backend/app/site_traffic.py:/app/app/site_traffic.py:ro
+      - /opt/nomad/backend/app/config.py:/app/app/config.py:ro
+      - /opt/nomad/backend/app/profile_router.py:/app/app/profile_router.py:ro
+      - /opt/nomad/backend/app/progress_common.py:/app/app/progress_common.py:ro
+      - /opt/nomad/backend/app/security_guard.py:/app/app/security_guard.py:ro
+      - /opt/nomad/backend/app/profile_catalog.json:/app/app/profile_catalog.json:ro
+      - /opt/nomad/backend/app/routers/chat.py:/app/app/routers/chat.py:ro
+      - /opt/nomad/backend/app/services/ai_service.py:/app/app/services/ai_service.py:ro
+      - /opt/nomad/backend/app/services/nvidia_chat.py:/app/app/services/nvidia_chat.py:ro
+      - /opt/nomad/backend/app/services/nvidia_provider.py:/app/app/services/nvidia_provider.py:ro
+      - /opt/nomad/backend/app/services/site_knowledge.py:/app/app/services/site_knowledge.py:ro
+      - /opt/nomad/backend/app/services/landing_chat_policy_v3.md:/app/app/services/landing_chat_policy_v3.md:ro
+      - /opt/nomad/frontend:/app/site:ro
       - /opt/nomad/backend/app/routers/mobile_extras.py:/app/app/routers/mobile_extras.py:ro
       - /opt/nomad/backend/app/routers/mobile_bookings.py:/app/app/routers/mobile_bookings.py:ro
       - /opt/nomad/backend/app/routers/mobile_auth.py:/app/app/routers/mobile_auth.py:ro
@@ -36,7 +48,7 @@ services:
     image: gt-events-bot:20261201-no-exam-rating
     restart: unless-stopped
     env_file: .env
-    environment: {START_BOTS: "true"}
+    environment: {START_BOTS: "true", INSTRUCTOR_UI_V2: "true"}
     command: ["python", "bot_worker.py"]
     depends_on: {db: {condition: service_healthy}}
     volumes:
@@ -44,6 +56,10 @@ services:
       - /opt/nomad/deploy/secrets/firebase-service-account.json:/secrets/firebase-service-account.json:ro
       - /opt/nomad/backend/app/bot/handlers.py:/app/app/bot/handlers.py:ro
       - /opt/nomad/backend/app/bot/instructor_handlers.py:/app/app/bot/instructor_handlers.py:ro
+      - /opt/nomad/backend/app/progress_common.py:/app/app/progress_common.py:ro
+      - /opt/nomad/backend/app/security_guard.py:/app/app/security_guard.py:ro
+      - /opt/nomad/backend/app/profile_catalog.json:/app/app/profile_catalog.json:ro
+      - /opt/nomad/backend/app/services/push_service.py:/app/app/services/push_service.py:ro
       - /opt/nomad/backend/app/services/referral_wallet.py:/app/app/services/referral_wallet.py:ro
   admin-api:
     image: gt-security-admin:20261201-block-a
